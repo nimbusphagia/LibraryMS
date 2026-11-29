@@ -18,7 +18,8 @@ public interface BookRepository
     extends JpaRepository<Book, Long>, JpaSpecificationExecutor<Book> {
 
   @Override
-  @EntityGraph(attributePaths = {"author", "publisher"})
+  @EntityGraph(
+      attributePaths = {"publisher", "collection", "series", "category", "subcategory"})
   Page<Book> findAll(Specification<Book> spec, Pageable pageable);
 
   @Query("SELECT b FROM Book b WHERE b.id = :id")

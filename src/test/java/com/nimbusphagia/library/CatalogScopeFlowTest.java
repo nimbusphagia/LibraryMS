@@ -182,4 +182,42 @@ class CatalogScopeFlowTest extends IntegrationTestBase {
         .andExpect(jsonPath("$.content", hasSize(0)));
     doGet("/api/books?stocked=true", as("admin")).andExpect(status().isBadRequest());
   }
+
+  @Test
+  void institutionCatalogCountsCopiesAndTheirCondition() throws Exception {
+    long main = created(doPost(own("/libraries"), as("admin"), "{\"name\":\"Main\"}"));
+    long annex = created(doPost(own("/libraries"), as("admin"), "{\"name\":\"Annex\"}"));
+    long book = created(doPost("/api/books", as("admin"), "{\"title\":\"Contado\"}"));
+    String entry =
+        """
+        {"reason":"PURCHASE","items":[{"bookId":%d,"quantity":%d,"labelParts":{}}]}""";
+    doPost("/api/libraries/" + main + "/stock-entries", as("staff"), entry.formatted(book, 3))
+        .andExpect(status().isCreated());
+    doPost("/api/libraries/" + annex + "/stock-entries", as("staff"), entry.formatted(book, 1))
+        .andExpect(status().isCreated());
+    Long[] copies =
+        jdbc.queryForList(
+                "SELECT id FROM copy WHERE library_id = ? ORDER BY id", Long.class, main)
+            .toArray(Long[]::new);
+    doPost(
+            "/api/libraries/" + main + "/copies/" + copies[0] + "/damage",
+            as("librarian"),
+            "{\"reason\":\"Roto\"}")
+        .andExpect(status().isOk());
+    // A label printed before the pattern changed
+    jdbc.update(
+        "UPDATE copy SET placed_text = 'OLD / c.1', placed_at = now(),"
+            + " placed_by_id = (SELECT MIN(id) FROM account) WHERE id = ?",
+        copies[1]);
+
+    doGet(own("/books"), as("staff"))
+        .andExpect(jsonPath("$.content[0].copies.total").value(4))
+        .andExpect(jsonPath("$.content[0].copies.available").value(3))
+        .andExpect(jsonPath("$.content[0].copies.damaged").value(1))
+        .andExpect(jsonPath("$.content[0].copies.outdatedLabels").value(1));
+    doGet(own("/books?libraryId=" + annex), as("staff"))
+        .andExpect(jsonPath("$.content[0].copies.total").value(1))
+        .andExpect(jsonPath("$.content[0].copies.damaged").value(0));
+    doGet("/api/books", as("admin")).andExpect(jsonPath("$.content[0].copies").isEmpty());
+  }
 }
