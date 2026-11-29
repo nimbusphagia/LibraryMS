@@ -188,11 +188,15 @@ La API queda en `http://localhost:8080` y la documentación en
 organización y la cuenta owner con los datos de `.env`, y Flyway carga los
 datos de referencia (Dewey, tabla de Málaga y esquemas de tejuelos).
 
-Para tener datos de prueba (dos instituciones con sus bibliotecas, un catálogo
-compartido, algunos registros exclusivos y ejemplares en los estantes), con la
-app ya iniciada una vez:
+Para tener datos de prueba (dos instituciones con sus bibliotecas, un bibliotecario y un
+staff por institución, un catálogo compartido, algunos registros exclusivos y
+ejemplares en los estantes), con la app ya iniciada una vez:
 
     docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/seed/catalog.sql
+
+Las cuentas son `sanmartin.bibliotecario`, `sanmartin.staff`,
+`santarosa.bibliotecario` y `santarosa.staff`, todas con la contraseña
+`password123`.
 
 `REGISTRATION_OPEN=true` permite que cualquiera cree su propia organización
 desde `/api/auth/register`. Solo se usa para la demo pública.

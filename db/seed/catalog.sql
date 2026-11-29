@@ -1,6 +1,6 @@
--- Test data: two institutions with their libraries, a shared catalog, a few exclusive records
--- and copies on the shelves. Runs once against a database where the app already created the
--- owner; a second run does nothing.
+-- Test data: two institutions with their libraries, a librarian and a staff account for each,
+-- a shared catalog, a few exclusive records and copies on the shelves. Runs once against a
+-- database where the app already created the owner; a second run does nothing.
 --
 --   docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/seed/catalog.sql
 DO $$
@@ -31,6 +31,18 @@ BEGIN
     RETURNING id INTO v_inst1;
   INSERT INTO institution (organization_id, name) VALUES (v_org, 'Colegio Santa Rosa')
     RETURNING id INTO v_inst2;
+
+  -- Every seeded account signs in with password123
+  INSERT INTO account (organization_id, institution_id, username, password_hash, full_name, role)
+  VALUES
+    (v_org, v_inst1, 'sanmartin.bibliotecario', '{bcrypt}$2a$10$ak4ijktlWcKOXFgOWv4J0Ou0kCvhgXhLOeLCgcnWAZy1n6q4e8etu',
+     'Bibliotecario San Martín', 'LIBRARIAN'),
+    (v_org, v_inst1, 'sanmartin.staff', '{bcrypt}$2a$10$ak4ijktlWcKOXFgOWv4J0Ou0kCvhgXhLOeLCgcnWAZy1n6q4e8etu',
+     'Staff San Martín', 'STAFF'),
+    (v_org, v_inst2, 'santarosa.bibliotecario', '{bcrypt}$2a$10$ak4ijktlWcKOXFgOWv4J0Ou0kCvhgXhLOeLCgcnWAZy1n6q4e8etu',
+     'Bibliotecario Santa Rosa', 'LIBRARIAN'),
+    (v_org, v_inst2, 'santarosa.staff', '{bcrypt}$2a$10$ak4ijktlWcKOXFgOWv4J0Ou0kCvhgXhLOeLCgcnWAZy1n6q4e8etu',
+     'Staff Santa Rosa', 'STAFF');
 
   INSERT INTO visitor_role (organization_id, institution_id, name, requires_grade, max_days,
                             max_active_loans, overdue_block_threshold, grace_days)
