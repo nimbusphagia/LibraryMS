@@ -8,7 +8,6 @@ import com.nimbusphagia.library.catalog.StockedBooks;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookFilter;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookRequest;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookResponse;
-import com.nimbusphagia.library.catalog.internal.dto.book.BookSummaryResponse;
 import com.nimbusphagia.library.catalog.internal.entity.Author;
 import com.nimbusphagia.library.catalog.internal.entity.Book;
 import com.nimbusphagia.library.catalog.internal.entity.BookContributor;
@@ -95,7 +94,7 @@ public class BookService {
   }
 
   @Transactional(readOnly = true)
-  public Page<BookSummaryResponse> findAll(
+  public Page<BookResponse> findAll(
       Long institutionId, BookFilter filter, Pageable pageable) {
     Specification<Book> spec =
         access.<Book>in(institutionId, filter.scope()).and(BookSpecifications.from(filter));
@@ -107,7 +106,7 @@ public class BookService {
     }
     Page<Book> books = bookRepository.findAll(spec, pageable);
     if (institutionId == null) {
-      return books.map(b -> BookSummaryResponse.fromEntity(b, null));
+      return books.map(b -> BookResponse.fromEntity(b, null));
     }
     Map<Long, CopyCount> copies =
         stockedBooks.countCopies(
@@ -115,7 +114,7 @@ public class BookService {
             filter.libraryId(),
             books.stream().map(Book::getId).collect(Collectors.toSet()));
     return books.map(
-        b -> BookSummaryResponse.fromEntity(b, copies.getOrDefault(b.getId(), NO_COPIES)));
+        b -> BookResponse.fromEntity(b, copies.getOrDefault(b.getId(), NO_COPIES)));
   }
 
   @Transactional

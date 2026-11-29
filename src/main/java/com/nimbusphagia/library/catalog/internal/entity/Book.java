@@ -84,6 +84,7 @@ public class Book extends CatalogEntity {
 
   @Builder.Default
   @ManyToMany(fetch = FetchType.LAZY)
+  @BatchSize(size = 50)
   @JoinTable(
       name = "book_tag",
       joinColumns = @JoinColumn(name = "book_id"),

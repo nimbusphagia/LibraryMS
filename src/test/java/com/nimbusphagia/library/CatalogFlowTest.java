@@ -530,22 +530,24 @@ class CatalogFlowTest extends IntegrationTestBase {
   }
 
   @Test
-  void listShowsTheFirstThreeContributorsInOrder() throws Exception {
+  void listShowsEachBooksDetail() throws Exception {
     long a = author("Ana", "Uno");
     long b = author("Beto", "Dos");
     long c = author("Carla", "Tres");
-    long d = author("Dario", "Cuatro");
+    long novela = tag("novela");
     created(
         "/api/books",
-        json("title", "Coral", "writerIds", List.of(b, a), "illustratorIds", List.of(c, d)));
+        json(
+            "title", "Coral",
+            "writerIds", List.of(b, a),
+            "illustratorIds", List.of(c),
+            "tagIds", List.of(novela)));
 
     mockMvc
         .perform(get("/api/books").with(admin()))
-        .andExpect(jsonPath("$.content[0].contributorCount").value(4))
-        .andExpect(
-            jsonPath("$.content[0].contributors[*].name")
-                .value(contains("Beto Dos", "Ana Uno", "Carla Tres")))
-        .andExpect(jsonPath("$.content[0].contributors[2].role").value("ILLUSTRATOR"));
+        .andExpect(jsonPath("$.content[0].writers[*].firstName").value(contains("Beto", "Ana")))
+        .andExpect(jsonPath("$.content[0].illustrators[0].firstName").value("Carla"))
+        .andExpect(jsonPath("$.content[0].tags[0].name").value("novela"));
   }
 
   @Test
