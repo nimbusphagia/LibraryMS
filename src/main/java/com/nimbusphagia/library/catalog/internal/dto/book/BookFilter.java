@@ -17,7 +17,9 @@ public record BookFilter(
     Set<Long> tagIds,
     String country,
     Boolean active,
-    CatalogScope scope) {
+    CatalogScope scope,
+    Boolean stocked, // only books with copies in the institution
+    Long libraryId) { // only books with copies in this library of the institution
 
   public BookFilter {
     scope = scope == null ? CatalogScope.ALL : scope;
