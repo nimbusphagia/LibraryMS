@@ -1,14 +1,13 @@
 package com.nimbusphagia.library.catalog.internal.dto.book;
 
 import com.nimbusphagia.library.catalog.internal.dto.CatalogScope;
+import com.nimbusphagia.library.catalog.internal.entity.ContributorRole;
 import java.util.Set;
 
 public record BookFilter(
     String search,
-    Long personId, // any
-    Long authorId,
-    Long illustratorId,
-    Long collaboratorId,
+    Long contributorId,
+    ContributorRole role, // narrows contributorId, any role when absent
     Long publisherId,
     Long collectionId,
     Long seriesId,

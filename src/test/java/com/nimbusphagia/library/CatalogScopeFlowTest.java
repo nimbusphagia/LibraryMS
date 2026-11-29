@@ -80,7 +80,7 @@ class CatalogScopeFlowTest extends IntegrationTestBase {
     doGet(own("/authors"), as("other-librarian")).andExpect(status().isNotFound());
     doGet(other("/authors"), as("other-librarian")).andExpect(jsonPath("$.content", hasSize(1)));
 
-    String byAllende = "{\"title\":\"Paula\",\"authorId\":" + allende + "}";
+    String byAllende = "{\"title\":\"Paula\",\"writerIds\":[" + allende + "]}";
     long paula = created(doPost(own("/books"), as("staff"), byAllende));
     doPost(other("/books"), as("other-librarian"), byAllende).andExpect(status().isNotFound());
     doPost("/api/books", as("admin"), byAllende).andExpect(status().isNotFound());

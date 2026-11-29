@@ -1,14 +1,19 @@
 package com.nimbusphagia.library.catalog.internal.entity;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -30,21 +35,16 @@ public class Book extends CatalogEntity {
   @Column(columnDefinition = "text")
   private String description;
 
+  // The first writer, kept as a column so series and labels can reference it
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "author_id")
   private Author author;
 
-  @ManyToOne(fetch = FetchType.LAZY)
-  @JoinColumn(name = "illustrator_id")
-  private Author illustrator;
-
   @Builder.Default
-  @ManyToMany(fetch = FetchType.LAZY)
-  @JoinTable(
-      name = "book_collaborator",
-      joinColumns = @JoinColumn(name = "book_id"),
-      inverseJoinColumns = @JoinColumn(name = "collaborator_id"))
-  private Set<Author> collaborators = new HashSet<>();
+  @ElementCollection
+  @CollectionTable(name = "book_contributor", joinColumns = @JoinColumn(name = "book_id"))
+  @OrderColumn(name = "position")
+  private List<BookContributor> contributors = new ArrayList<>();
 
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "publisher_id")

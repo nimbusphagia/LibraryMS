@@ -26,21 +26,19 @@ public final class BookSpecifications {
     return (root, query, cb) -> {
       List<Predicate> predicates = new ArrayList<>();
 
-      if (f.authorId() != null) {
-        predicates.add(cb.equal(root.get("author").get("id"), f.authorId()));
-      }
-      if (f.illustratorId() != null) {
-        predicates.add(cb.equal(root.get("illustrator").get("id"), f.illustratorId()));
-      }
-      if (f.collaboratorId() != null) {
-        predicates.add(hasCollaborator(root, query, cb, f.collaboratorId()));
-      }
-      if (f.personId() != null) {
+      if (f.contributorId() != null || f.role() != null) {
         predicates.add(
-            cb.or(
-                cb.equal(root.get("author").get("id"), f.personId()),
-                cb.equal(root.get("illustrator").get("id"), f.personId()),
-                hasCollaborator(root, query, cb, f.personId())));
+            existsIn(
+                root,
+                query,
+                cb,
+                "contributors",
+                c ->
+                    cb.and(
+                        f.contributorId() == null
+                            ? cb.conjunction()
+                            : cb.equal(c.get("author").get("id"), f.contributorId()),
+                        f.role() == null ? cb.conjunction() : cb.equal(c.get("role"), f.role()))));
       }
       if (f.publisherId() != null) {
         predicates.add(cb.equal(root.get("publisher").get("id"), f.publisherId()));
@@ -81,8 +79,6 @@ public final class BookSpecifications {
       Root<Book> root, CriteriaQuery<?> query, CriteriaBuilder cb, String search) {
     String pattern = pattern(search);
 
-    Join<Object, Object> author = root.join("author", JoinType.LEFT);
-    Join<Object, Object> illustrator = root.join("illustrator", JoinType.LEFT);
     Join<Object, Object> publisher = root.join("publisher", JoinType.LEFT);
     Join<Object, Object> collection = root.join("collection", JoinType.LEFT);
     Join<Object, Object> series = root.join("series", JoinType.LEFT);
@@ -93,8 +89,6 @@ public final class BookSpecifications {
         contains(cb, root.get("title"), pattern),
         contains(cb, root.get("isbn"), pattern),
         contains(cb, root.get("country"), pattern),
-        contains(cb, fullName(cb, author), pattern),
-        contains(cb, fullName(cb, illustrator), pattern),
         contains(cb, publisher.get("name"), pattern),
         contains(cb, collection.get("name"), pattern),
         contains(cb, collection.get("code"), pattern),
@@ -104,13 +98,13 @@ public final class BookSpecifications {
         contains(cb, subcategory.get("name"), pattern),
         contains(cb, subcategory.get("code"), pattern),
         contains(cb, root.get("deweyNumber"), pattern),
-        existsIn(root, query, cb, "collaborators", c -> contains(cb, fullName(cb, c), pattern)),
+        existsIn(
+            root,
+            query,
+            cb,
+            "contributors",
+            c -> contains(cb, fullName(cb, c.join("author")), pattern)),
         existsIn(root, query, cb, "tags", t -> contains(cb, t.get("name"), pattern)));
-  }
-
-  private static Predicate hasCollaborator(
-      Root<Book> root, CriteriaQuery<?> query, CriteriaBuilder cb, Long authorId) {
-    return existsIn(root, query, cb, "collaborators", c -> cb.equal(c.get("id"), authorId));
   }
 
   private static Predicate existsIn(

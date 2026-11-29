@@ -9,9 +9,11 @@ import com.nimbusphagia.library.catalog.internal.dto.book.BookResponse;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookSummaryResponse;
 import com.nimbusphagia.library.catalog.internal.entity.Author;
 import com.nimbusphagia.library.catalog.internal.entity.Book;
+import com.nimbusphagia.library.catalog.internal.entity.BookContributor;
 import com.nimbusphagia.library.catalog.internal.entity.CatalogEntity;
 import com.nimbusphagia.library.catalog.internal.entity.Category;
 import com.nimbusphagia.library.catalog.internal.entity.Collection;
+import com.nimbusphagia.library.catalog.internal.entity.ContributorRole;
 import com.nimbusphagia.library.catalog.internal.entity.Publisher;
 import com.nimbusphagia.library.catalog.internal.entity.Series;
 import com.nimbusphagia.library.catalog.internal.entity.Subcategory;
@@ -27,6 +29,7 @@ import com.nimbusphagia.library.catalog.internal.repository.TagRepository;
 import com.nimbusphagia.library.exception.custom.BadRequestException;
 import com.nimbusphagia.library.exception.custom.ConflictException;
 import com.nimbusphagia.library.exception.custom.ResourceNotFoundException;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
@@ -148,6 +151,12 @@ public class BookService {
 
   private void apply(Book book, BookRequest r) {
     Long scope = book.getInstitutionId();
+    List<BookContributor> contributors = new ArrayList<>();
+    for (ContributorRole role : ContributorRole.values()) {
+      for (Long id : r.contributorIds().get(role)) {
+        contributors.add(new BookContributor(findAuthor(scope, id), role));
+      }
+    }
     Author author = r.authorId() == null ? null : findAuthor(scope, r.authorId());
     Publisher publisher = r.publisherId() == null ? null : findPublisher(scope, r.publisherId());
     Collection collection = resolveCollection(scope, r.collectionId(), r.publisherId());
@@ -164,8 +173,7 @@ public class BookService {
     book.setTitle(r.title());
     book.setDescription(r.description());
     book.setAuthor(author);
-    book.setIllustrator(r.illustratorId() == null ? null : findAuthor(scope, r.illustratorId()));
-    book.setCollaborators(loadAll(scope, r.collaboratorIds(), authorRepository, "Collaborator"));
+    book.setContributors(contributors);
     book.setPublisher(publisher);
     book.setCollection(collection);
     book.setCollectionVolume(r.collectionVolume());
@@ -198,11 +206,11 @@ public class BookService {
       return null;
     }
     if (authorId == null) {
-      throw new BadRequestException("A series requires an author");
+      throw new BadRequestException("A series requires a writer");
     }
     return access
         .visible(seriesRepository.findByIdAndAuthorId(seriesId, authorId), scope)
-        .orElseThrow(() -> new BadRequestException("Series does not belong to this author"));
+        .orElseThrow(() -> new BadRequestException("Series does not belong to the first writer"));
   }
 
   private Subcategory resolveSubcategory(Long scope, Long subcategoryId, Long categoryId) {
