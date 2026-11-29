@@ -2,6 +2,7 @@ package com.nimbusphagia.library.catalog.internal.service;
 
 import static com.nimbusphagia.library.catalog.internal.repository.CatalogSpecifications.idNot;
 
+import com.nimbusphagia.library.catalog.CopyCount;
 import com.nimbusphagia.library.catalog.LabelPart;
 import com.nimbusphagia.library.catalog.StockedBooks;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookFilter;
@@ -34,9 +35,11 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -48,6 +51,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class BookService {
+  private static final CopyCount NO_COPIES = new CopyCount(0, 0, 0, 0);
+
   private final BookRepository bookRepository;
   private final AuthorRepository authorRepository;
   private final PublisherRepository publisherRepository;
@@ -100,7 +105,17 @@ public class BookService {
       }
       spec = spec.and(stockedBooks.stockedIn(institutionId, filter.libraryId()));
     }
-    return bookRepository.findAll(spec, pageable).map(BookSummaryResponse::fromEntity);
+    Page<Book> books = bookRepository.findAll(spec, pageable);
+    if (institutionId == null) {
+      return books.map(b -> BookSummaryResponse.fromEntity(b, null));
+    }
+    Map<Long, CopyCount> copies =
+        stockedBooks.countCopies(
+            institutionId,
+            filter.libraryId(),
+            books.stream().map(Book::getId).collect(Collectors.toSet()));
+    return books.map(
+        b -> BookSummaryResponse.fromEntity(b, copies.getOrDefault(b.getId(), NO_COPIES)));
   }
 
   @Transactional

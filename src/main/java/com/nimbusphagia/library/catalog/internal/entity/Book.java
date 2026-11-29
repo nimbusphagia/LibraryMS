@@ -20,6 +20,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.hibernate.annotations.BatchSize;
 
 @Entity
 @Table(name = "book")
@@ -44,6 +45,7 @@ public class Book extends CatalogEntity {
   @ElementCollection
   @CollectionTable(name = "book_contributor", joinColumns = @JoinColumn(name = "book_id"))
   @OrderColumn(name = "position")
+  @BatchSize(size = 50) // loads a listing page's contributors in one query
   private List<BookContributor> contributors = new ArrayList<>();
 
   @ManyToOne(fetch = FetchType.LAZY)
