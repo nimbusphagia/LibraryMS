@@ -1,5 +1,6 @@
 package com.nimbusphagia.library.catalog.internal.dto.book;
 
+import com.nimbusphagia.library.catalog.CopyCount;
 import com.nimbusphagia.library.catalog.internal.dto.author.AuthorResponse;
 import com.nimbusphagia.library.catalog.internal.dto.category.CategoryResponse;
 import com.nimbusphagia.library.catalog.internal.dto.collection.CollectionResponse;
@@ -33,9 +34,14 @@ public record BookResponse(
     String isbn,
     String deweyNumber,
     List<TagResponse> tags,
+    CopyCount copies, // only in an institution's book listing
     boolean active) {
 
   public static BookResponse fromEntity(Book book) {
+    return fromEntity(book, null);
+  }
+
+  public static BookResponse fromEntity(Book book, CopyCount copies) {
     return new BookResponse(
         book.getId(),
         book.getInstitutionId(),
@@ -60,6 +66,7 @@ public record BookResponse(
         book.getIsbn(),
         book.getDeweyNumber(),
         book.getTags().stream().map(TagResponse::fromEntity).toList(),
+        copies,
         book.isActive());
   }
 

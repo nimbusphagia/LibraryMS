@@ -3,7 +3,6 @@ package com.nimbusphagia.library.catalog.internal.controller;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookFilter;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookRequest;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookResponse;
-import com.nimbusphagia.library.catalog.internal.dto.book.BookSummaryResponse;
 import com.nimbusphagia.library.catalog.internal.service.BookService;
 import com.nimbusphagia.library.shared.security.StaffOnly;
 import jakarta.validation.Valid;
@@ -29,7 +28,7 @@ class BookController {
   private final BookService bookService;
 
   @GetMapping
-  Page<BookSummaryResponse> findAll(
+  Page<BookResponse> findAll(
       @PathVariable(required = false) Long institutionId, BookFilter filter, Pageable pageable) {
     return bookService.findAll(institutionId, filter, pageable);
   }
