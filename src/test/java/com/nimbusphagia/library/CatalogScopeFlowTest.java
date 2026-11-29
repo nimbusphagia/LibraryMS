@@ -155,4 +155,31 @@ class CatalogScopeFlowTest extends IntegrationTestBase {
 
     doPut(own("/books/" + book), as("admin"), retitled).andExpect(status().isOk());
   }
+
+  @Test
+  void institutionCatalogMixesSharedAndOwnAndFiltersByStock() throws Exception {
+    long main = created(doPost(own("/libraries"), as("admin"), "{\"name\":\"Main\"}"));
+    long annex = created(doPost(own("/libraries"), as("admin"), "{\"name\":\"Annex\"}"));
+    long shared = created(doPost("/api/books", as("admin"), "{\"title\":\"Compartido\"}"));
+    long exclusive = created(doPost(own("/books"), as("staff"), "{\"title\":\"Propio\"}"));
+    created(doPost("/api/books", as("admin"), "{\"title\":\"Sin ejemplares\"}"));
+
+    String entry =
+        """
+        {"reason":"PURCHASE","items":[{"bookId":%d,"quantity":1,"labelParts":{}}]}""";
+    doPost("/api/libraries/" + main + "/stock-entries", as("staff"), entry.formatted(shared))
+        .andExpect(status().isCreated());
+    doPost("/api/libraries/" + annex + "/stock-entries", as("staff"), entry.formatted(exclusive))
+        .andExpect(status().isCreated());
+
+    doGet(own("/books"), as("staff")).andExpect(jsonPath("$.content", hasSize(3)));
+    doGet(own("/books?stocked=true"), as("staff")).andExpect(jsonPath("$.content", hasSize(2)));
+    doGet(own("/books?libraryId=" + main), as("staff"))
+        .andExpect(jsonPath("$.content", hasSize(1)))
+        .andExpect(jsonPath("$.content[0].id").value(shared));
+    // Copies of another institution don't count
+    doGet(other("/books?stocked=true"), as("other-librarian"))
+        .andExpect(jsonPath("$.content", hasSize(0)));
+    doGet("/api/books?stocked=true", as("admin")).andExpect(status().isBadRequest());
+  }
 }

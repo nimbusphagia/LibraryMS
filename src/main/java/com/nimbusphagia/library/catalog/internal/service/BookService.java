@@ -3,6 +3,7 @@ package com.nimbusphagia.library.catalog.internal.service;
 import static com.nimbusphagia.library.catalog.internal.repository.CatalogSpecifications.idNot;
 
 import com.nimbusphagia.library.catalog.LabelPart;
+import com.nimbusphagia.library.catalog.StockedBooks;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookFilter;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookRequest;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookResponse;
@@ -39,6 +40,7 @@ import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -56,6 +58,7 @@ public class BookService {
   private final SubcategoryRepository subcategoryRepository;
   private final CatalogAccess access;
   private final LabelDataPolicy labelDataPolicy;
+  private final StockedBooks stockedBooks;
 
   @Transactional
   public BookResponse create(Long institutionId, BookRequest request) {
@@ -89,11 +92,15 @@ public class BookService {
   @Transactional(readOnly = true)
   public Page<BookSummaryResponse> findAll(
       Long institutionId, BookFilter filter, Pageable pageable) {
-    return bookRepository
-        .findAll(
-            access.<Book>in(institutionId, filter.scope()).and(BookSpecifications.from(filter)),
-            pageable)
-        .map(BookSummaryResponse::fromEntity);
+    Specification<Book> spec =
+        access.<Book>in(institutionId, filter.scope()).and(BookSpecifications.from(filter));
+    if (Boolean.TRUE.equals(filter.stocked()) || filter.libraryId() != null) {
+      if (institutionId == null) {
+        throw new BadRequestException("Only an institution's catalog can be filtered by stock");
+      }
+      spec = spec.and(stockedBooks.stockedIn(institutionId, filter.libraryId()));
+    }
+    return bookRepository.findAll(spec, pageable).map(BookSummaryResponse::fromEntity);
   }
 
   @Transactional
