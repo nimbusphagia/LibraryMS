@@ -210,11 +210,11 @@ class LabelFlowTest extends IntegrationTestBase {
         created("/api/authors", "{\"firstName\":\"Miguel\",\"lastName\":\"Cervantes\"}");
     long quijote =
         book(
-            "{\"title\":\"El Quijote\",\"authorId\":%d,\"categoryId\":%d,\"subcategoryId\":%d}"
+            "{\"title\":\"El Quijote\",\"writerIds\":[%d],\"categoryId\":%d,\"subcategoryId\":%d}"
                 .formatted(cervantes, narrativa, aventura));
     long withoutSubcategory =
         book(
-            "{\"title\":\"Otro\",\"authorId\":%d,\"categoryId\":%d}"
+            "{\"title\":\"Otro\",\"writerIds\":[%d],\"categoryId\":%d}"
                 .formatted(cervantes, narrativa));
 
     create(withoutSubcategory, "librarian", "{}").andExpect(status().isBadRequest());
@@ -292,7 +292,7 @@ class LabelFlowTest extends IntegrationTestBase {
     long cervantes =
         created("/api/authors", "{\"firstName\":\"Miguel\",\"lastName\":\"Cervantes\"}");
     String book =
-        "{\"title\":\"%s\",\"authorId\":" + cervantes + ",\"deweyNumber\":\"%s\"}";
+        "{\"title\":\"%s\",\"writerIds\":[" + cervantes + "],\"deweyNumber\":\"%s\"}";
     String malaga = "{\"AUTHOR_MALAGA\":\"%s\"}";
     create(book(book.formatted("Galatea", "860")), "librarian", malaga.formatted("C9"))
         .andExpect(status().isCreated());

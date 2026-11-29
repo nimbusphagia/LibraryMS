@@ -113,50 +113,48 @@ BEGIN
   INSERT INTO tag (organization_id, name) VALUES
     (v_org, 'Plan lector'), (v_org, 'Clásico'), (v_org, 'Premio Nobel');
 
-  -- Author and illustrator match on last name, or first name when there is none
-  INSERT INTO book (organization_id, title, author_id, illustrator_id, publisher_id,
+  -- Authors match on last name, or first name when there is none
+  INSERT INTO book (organization_id, title, author_id, publisher_id,
                     collection_id, collection_volume, series_id, series_volume,
                     category_id, subcategory_id, dewey_number, country, publication_year,
                     page_count)
-  SELECT v_org, b.title, a.id, il.id, p.id, co.id, b.collection_volume, se.id, b.series_volume,
+  SELECT v_org, b.title, a.id, p.id, co.id, b.collection_volume, se.id, b.series_volume,
          c.id, sc.id, b.dewey, b.country, b.year, b.pages
   FROM (VALUES
-    ('Cien años de soledad', 'García Márquez', NULL, 'Debolsillo', 'Clásicos', NULL, NULL, NULL, 'NAR', 'REA', '863', 'Colombia', 1967, 471),
-    ('El coronel no tiene quien le escriba', 'García Márquez', NULL, 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'Colombia', 1961, 104),
-    ('La ciudad y los perros', 'Vargas Llosa', NULL, 'Alfaguara', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'Perú', 1963, 448),
-    ('Los ríos profundos', 'Arguedas', NULL, 'Alfaguara', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'Perú', 1958, 272),
-    ('Ficciones', 'Borges', NULL, 'Debolsillo', 'Clásicos', NULL, NULL, NULL, 'NAR', 'FAN', '863', 'Argentina', 1944, 224),
-    ('Rayuela', 'Cortázar', NULL, 'Alfaguara', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'Argentina', 1963, 600),
-    ('Veinte poemas de amor y una canción desesperada', 'Neruda', NULL, 'Planeta', NULL, NULL, NULL, NULL, 'POE', NULL, '861', 'Chile', 1924, 96),
-    ('Los heraldos negros', 'Vallejo', NULL, 'Planeta', NULL, NULL, NULL, NULL, 'POE', NULL, '861', 'Perú', 1919, 160),
-    ('Bodas de sangre', 'García Lorca', NULL, 'Planeta', NULL, NULL, NULL, NULL, 'TEA', NULL, '862', 'España', 1933, 128),
-    ('Don Quijote de la Mancha', 'de Cervantes', NULL, 'Alfaguara', NULL, NULL, NULL, NULL, 'NAR', 'AVE', '863', 'España', 1605, 1376),
-    ('Harry Potter y la piedra filosofal', 'Rowling', NULL, 'Salamandra', NULL, NULL, 'Harry Potter', 1, 'NAR', 'FAN', '823', 'Reino Unido', 1997, 256),
-    ('Harry Potter y la cámara secreta', 'Rowling', NULL, 'Salamandra', NULL, NULL, 'Harry Potter', 2, 'NAR', 'FAN', '823', 'Reino Unido', 1998, 288),
-    ('Harry Potter y el prisionero de Azkaban', 'Rowling', NULL, 'Salamandra', NULL, NULL, 'Harry Potter', 3, 'NAR', 'FAN', '823', 'Reino Unido', 1999, 360),
-    ('El león, la bruja y el ropero', 'Lewis', NULL, 'Planeta', NULL, NULL, 'Las crónicas de Narnia', 1, 'NAR', 'FAN', '823', 'Reino Unido', 1950, 192),
-    ('El príncipe Caspian', 'Lewis', NULL, 'Planeta', NULL, NULL, 'Las crónicas de Narnia', 2, 'NAR', 'FAN', '823', 'Reino Unido', 1951, 224),
-    ('El principito', 'de Saint-Exupéry', NULL, 'Salamandra', NULL, NULL, NULL, NULL, 'NAR', 'FAN', '843', 'Francia', 1943, 96),
-    ('Veinte mil leguas de viaje submarino', 'Verne', NULL, 'SM', NULL, NULL, NULL, NULL, 'NAR', 'CF', '843', 'Francia', 1870, 448),
-    ('La vuelta al mundo en ochenta días', 'Verne', NULL, 'SM', NULL, NULL, NULL, NULL, 'NAR', 'AVE', '843', 'Francia', 1872, 256),
-    ('El viejo y el mar', 'Hemingway', NULL, 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'REA', '813', 'Estados Unidos', 1952, 128),
-    ('Fahrenheit 451', 'Bradbury', NULL, 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'CF', '813', 'Estados Unidos', 1953, 192),
-    ('Un mundo feliz', 'Huxley', NULL, 'Debolsillo', 'Clásicos', NULL, NULL, NULL, 'NAR', 'CF', '823', 'Reino Unido', 1932, 288),
-    ('Estudio en escarlata', 'Conan Doyle', NULL, 'Norma', NULL, NULL, NULL, NULL, 'NAR', 'POL', '823', 'Reino Unido', 1887, 176),
-    ('Asesinato en el Orient Express', 'Christie', NULL, 'Planeta', NULL, NULL, NULL, NULL, 'NAR', 'POL', '823', 'Reino Unido', 1934, 256),
-    ('Matilda', 'Dahl', 'Blake', 'Alfaguara', 'Alfaguara Infantil', 1, NULL, NULL, 'NAR', 'FAN', '823', 'Reino Unido', 1988, 240),
-    ('Charlie y la fábrica de chocolate', 'Dahl', 'Blake', 'Alfaguara', 'Alfaguara Infantil', 2, NULL, NULL, 'NAR', 'FAN', '823', 'Reino Unido', 1964, 192),
-    ('Breve historia del tiempo', 'Hawking', NULL, 'Crítica', NULL, NULL, NULL, NULL, 'INF', 'CIE', '523.1', 'Reino Unido', 1988, 256),
-    ('Cosmos', 'Sagan', NULL, 'Planeta', NULL, NULL, NULL, NULL, 'INF', 'CIE', '520', 'Estados Unidos', 1980, 384),
-    ('Mitos y leyendas del Perú', NULL, NULL, 'Norma', NULL, NULL, NULL, NULL, 'NAR', 'MIT', '398.2', 'Perú', 2005, 144),
-    ('Toda Mafalda 1', 'Quino', NULL, 'Lumen', NULL, NULL, 'Mafalda', 1, 'HIS', 'HUM', '741.5', 'Argentina', 1966, 64),
-    ('Toda Mafalda 2', 'Quino', NULL, 'Lumen', NULL, NULL, 'Mafalda', 2, 'HIS', 'HUM', '741.5', 'Argentina', 1967, 64)
-  ) AS b (title, author, illustrator, publisher, collection, collection_volume, series,
+    ('Cien años de soledad', 'García Márquez', 'Debolsillo', 'Clásicos', NULL, NULL, NULL, 'NAR', 'REA', '863', 'Colombia', 1967, 471),
+    ('El coronel no tiene quien le escriba', 'García Márquez', 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'Colombia', 1961, 104),
+    ('La ciudad y los perros', 'Vargas Llosa', 'Alfaguara', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'Perú', 1963, 448),
+    ('Los ríos profundos', 'Arguedas', 'Alfaguara', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'Perú', 1958, 272),
+    ('Ficciones', 'Borges', 'Debolsillo', 'Clásicos', NULL, NULL, NULL, 'NAR', 'FAN', '863', 'Argentina', 1944, 224),
+    ('Rayuela', 'Cortázar', 'Alfaguara', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'Argentina', 1963, 600),
+    ('Veinte poemas de amor y una canción desesperada', 'Neruda', 'Planeta', NULL, NULL, NULL, NULL, 'POE', NULL, '861', 'Chile', 1924, 96),
+    ('Los heraldos negros', 'Vallejo', 'Planeta', NULL, NULL, NULL, NULL, 'POE', NULL, '861', 'Perú', 1919, 160),
+    ('Bodas de sangre', 'García Lorca', 'Planeta', NULL, NULL, NULL, NULL, 'TEA', NULL, '862', 'España', 1933, 128),
+    ('Don Quijote de la Mancha', 'de Cervantes', 'Alfaguara', NULL, NULL, NULL, NULL, 'NAR', 'AVE', '863', 'España', 1605, 1376),
+    ('Harry Potter y la piedra filosofal', 'Rowling', 'Salamandra', NULL, NULL, 'Harry Potter', 1, 'NAR', 'FAN', '823', 'Reino Unido', 1997, 256),
+    ('Harry Potter y la cámara secreta', 'Rowling', 'Salamandra', NULL, NULL, 'Harry Potter', 2, 'NAR', 'FAN', '823', 'Reino Unido', 1998, 288),
+    ('Harry Potter y el prisionero de Azkaban', 'Rowling', 'Salamandra', NULL, NULL, 'Harry Potter', 3, 'NAR', 'FAN', '823', 'Reino Unido', 1999, 360),
+    ('El león, la bruja y el ropero', 'Lewis', 'Planeta', NULL, NULL, 'Las crónicas de Narnia', 1, 'NAR', 'FAN', '823', 'Reino Unido', 1950, 192),
+    ('El príncipe Caspian', 'Lewis', 'Planeta', NULL, NULL, 'Las crónicas de Narnia', 2, 'NAR', 'FAN', '823', 'Reino Unido', 1951, 224),
+    ('El principito', 'de Saint-Exupéry', 'Salamandra', NULL, NULL, NULL, NULL, 'NAR', 'FAN', '843', 'Francia', 1943, 96),
+    ('Veinte mil leguas de viaje submarino', 'Verne', 'SM', NULL, NULL, NULL, NULL, 'NAR', 'CF', '843', 'Francia', 1870, 448),
+    ('La vuelta al mundo en ochenta días', 'Verne', 'SM', NULL, NULL, NULL, NULL, 'NAR', 'AVE', '843', 'Francia', 1872, 256),
+    ('El viejo y el mar', 'Hemingway', 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'REA', '813', 'Estados Unidos', 1952, 128),
+    ('Fahrenheit 451', 'Bradbury', 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'CF', '813', 'Estados Unidos', 1953, 192),
+    ('Un mundo feliz', 'Huxley', 'Debolsillo', 'Clásicos', NULL, NULL, NULL, 'NAR', 'CF', '823', 'Reino Unido', 1932, 288),
+    ('Estudio en escarlata', 'Conan Doyle', 'Norma', NULL, NULL, NULL, NULL, 'NAR', 'POL', '823', 'Reino Unido', 1887, 176),
+    ('Asesinato en el Orient Express', 'Christie', 'Planeta', NULL, NULL, NULL, NULL, 'NAR', 'POL', '823', 'Reino Unido', 1934, 256),
+    ('Matilda', 'Dahl', 'Alfaguara', 'Alfaguara Infantil', 1, NULL, NULL, 'NAR', 'FAN', '823', 'Reino Unido', 1988, 240),
+    ('Charlie y la fábrica de chocolate', 'Dahl', 'Alfaguara', 'Alfaguara Infantil', 2, NULL, NULL, 'NAR', 'FAN', '823', 'Reino Unido', 1964, 192),
+    ('Breve historia del tiempo', 'Hawking', 'Crítica', NULL, NULL, NULL, NULL, 'INF', 'CIE', '523.1', 'Reino Unido', 1988, 256),
+    ('Cosmos', 'Sagan', 'Planeta', NULL, NULL, NULL, NULL, 'INF', 'CIE', '520', 'Estados Unidos', 1980, 384),
+    ('Mitos y leyendas del Perú', NULL, 'Norma', NULL, NULL, NULL, NULL, 'NAR', 'MIT', '398.2', 'Perú', 2005, 144),
+    ('Toda Mafalda 1', 'Quino', 'Lumen', NULL, NULL, 'Mafalda', 1, 'HIS', 'HUM', '741.5', 'Argentina', 1966, 64),
+    ('Toda Mafalda 2', 'Quino', 'Lumen', NULL, NULL, 'Mafalda', 2, 'HIS', 'HUM', '741.5', 'Argentina', 1967, 64)
+  ) AS b (title, author, publisher, collection, collection_volume, series,
           series_volume, category, subcategory, dewey, country, year, pages)
   LEFT JOIN author a ON a.organization_id = v_org AND a.institution_id IS NULL
                     AND COALESCE(a.last_name, a.first_name) = b.author
-  LEFT JOIN author il ON il.organization_id = v_org AND il.institution_id IS NULL
-                     AND il.last_name = b.illustrator
   LEFT JOIN publisher p ON p.organization_id = v_org AND p.institution_id IS NULL
                        AND p.name = b.publisher
   LEFT JOIN collection co ON co.publisher_id = p.id AND co.name = b.collection
@@ -192,6 +190,17 @@ BEGIN
   JOIN category c ON c.organization_id = v_org AND c.institution_id IS NULL AND c.code = 'NAR'
   JOIN subcategory sc ON sc.category_id = c.id AND sc.code = b.subcategory
   LEFT JOIN author a ON a.institution_id = v_inst1 AND a.last_name = b.author;
+
+  -- Each author above is the book's only writer, as the app keeps author_id = first writer
+  INSERT INTO book_contributor (book_id, position, author_id, role)
+  SELECT id, 0, author_id, 'WRITER' FROM book WHERE organization_id = v_org AND author_id IS NOT NULL;
+
+  INSERT INTO book_contributor (book_id, position, author_id, role)
+  SELECT b.id, 1, a.id, 'ILLUSTRATOR'
+  FROM book b
+  JOIN author a ON a.organization_id = v_org AND a.institution_id IS NULL AND a.last_name = 'Blake'
+  WHERE b.organization_id = v_org
+    AND b.title IN ('Matilda', 'Charlie y la fábrica de chocolate');
 
   -- Copies, unlabeled, each library under one signed purchase entry. Informative books go to
   -- Referencia, narrative to Narrativa, the rest to the default shelf.

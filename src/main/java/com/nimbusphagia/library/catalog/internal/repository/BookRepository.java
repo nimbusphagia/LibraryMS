@@ -25,13 +25,12 @@ public interface BookRepository
   @EntityGraph(
       attributePaths = {
         "author",
-        "illustrator",
         "publisher",
         "collection",
         "series",
         "category",
         "subcategory",
-        "collaborators",
+        "contributors",
         "tags"
       })
   Optional<Book> findDetailById(@Param("id") Long id);

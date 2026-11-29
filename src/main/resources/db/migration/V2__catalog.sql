@@ -172,7 +172,6 @@ CREATE TABLE book (
     title             VARCHAR(255) NOT NULL,
     description       TEXT,
     author_id         BIGINT REFERENCES author (id),
-    illustrator_id    BIGINT REFERENCES author (id),
     publisher_id      BIGINT REFERENCES publisher (id),
     collection_id     BIGINT REFERENCES collection (id),
     collection_volume INTEGER,
@@ -223,7 +222,6 @@ CREATE UNIQUE INDEX uq_book_scope_isbn
 
 CREATE INDEX idx_book_institution ON book (institution_id);
 CREATE INDEX idx_book_author      ON book (author_id);
-CREATE INDEX idx_book_illustrator ON book (illustrator_id);
 CREATE INDEX idx_book_publisher   ON book (publisher_id);
 CREATE INDEX idx_book_collection  ON book (collection_id);
 CREATE INDEX idx_book_series      ON book (series_id);
@@ -232,12 +230,18 @@ CREATE INDEX idx_book_subcategory ON book (subcategory_id);
 -- Filtering by class or division is a prefix match
 CREATE INDEX idx_book_dewey       ON book (dewey_number varchar_pattern_ops);
 
-CREATE TABLE book_collaborator (
-    book_id         BIGINT NOT NULL REFERENCES book (id) ON DELETE CASCADE,
-    collaborator_id BIGINT NOT NULL REFERENCES author (id),
-    PRIMARY KEY (book_id, collaborator_id)
+-- book.author_id mirrors the first WRITER, so series and labels keep a plain foreign key
+CREATE TABLE book_contributor (
+    book_id   BIGINT      NOT NULL REFERENCES book (id) ON DELETE CASCADE,
+    position  INTEGER     NOT NULL,
+    author_id BIGINT      NOT NULL REFERENCES author (id),
+    role      VARCHAR(16) NOT NULL,
+    PRIMARY KEY (book_id, position),
+    CONSTRAINT uq_book_contributor_role UNIQUE (book_id, author_id, role),
+    CONSTRAINT ck_book_contributor_role
+        CHECK (role IN ('WRITER', 'ILLUSTRATOR', 'TRANSLATOR', 'EDITOR'))
 );
-CREATE INDEX idx_book_collaborator_author ON book_collaborator (collaborator_id);
+CREATE INDEX idx_book_contributor_author ON book_contributor (author_id);
 
 CREATE TABLE book_tag (
     book_id BIGINT NOT NULL REFERENCES book (id) ON DELETE CASCADE,

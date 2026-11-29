@@ -1,5 +1,6 @@
 package com.nimbusphagia.library;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -100,9 +101,10 @@ class CatalogFlowTest extends IntegrationTestBase {
     return jdbc.queryForObject("SELECT id FROM dewey_tag WHERE code = ?", Long.class, code);
   }
 
-  private long book(String title, String isbn, Long authorId, List<Long> tagIds) throws Exception {
+  private long book(String title, String isbn, Long writerId, List<Long> tagIds) throws Exception {
+    List<Long> writerIds = writerId == null ? List.of() : List.of(writerId);
     return created(
-        "/api/books", json("title", title, "isbn", isbn, "authorId", authorId, "tagIds", tagIds));
+        "/api/books", json("title", title, "isbn", isbn, "writerIds", writerIds, "tagIds", tagIds));
   }
 
   // Access
@@ -276,7 +278,8 @@ class CatalogFlowTest extends IntegrationTestBase {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.content", hasSize(1)));
 
-    created("/api/books", json("title", "Libro", "authorId", rowling, "seriesId", potter));
+    created(
+        "/api/books", json("title", "Libro", "writerIds", List.of(rowling), "seriesId", potter));
     doDelete(url.formatted(rowling) + "/" + potter, admin()).andExpect(status().isConflict());
 
     doDelete("/api/authors/" + tolkien, admin()).andExpect(status().isConflict());
@@ -289,8 +292,9 @@ class CatalogFlowTest extends IntegrationTestBase {
   @Test
   void createBookReturnsFullDetail() throws Exception {
     long author = author("Gabriel", "Garcia");
+    long coauthor = author("Mercedes", "Barcha");
     long illustrator = author("Ana", "Lopez");
-    long collaborator = author("Luis", "Perez");
+    long translator = author("Luis", "Perez");
     long publisher = publisher("Alfaguara");
     long collection = collection(publisher, "Clasicos");
     long tag = tag("novela");
@@ -302,12 +306,14 @@ class CatalogFlowTest extends IntegrationTestBase {
                 "Cien anos de soledad",
                 "description",
                 "Realismo magico",
-                "authorId",
-                author,
-                "illustratorId",
-                illustrator,
-                "collaboratorIds",
-                List.of(collaborator),
+                "writerIds",
+                List.of(coauthor, author),
+                "illustratorIds",
+                List.of(illustrator),
+                "translatorIds",
+                List.of(translator),
+                "editorIds",
+                List.of(coauthor),
                 "publisherId",
                 publisher,
                 "collectionId",
@@ -328,10 +334,10 @@ class CatalogFlowTest extends IntegrationTestBase {
     doGet("/api/books/" + id, admin())
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.title").value("Cien anos de soledad"))
-        .andExpect(jsonPath("$.author.firstName").value("Gabriel"))
-        .andExpect(jsonPath("$.illustrator.firstName").value("Ana"))
-        .andExpect(jsonPath("$.collaborators", hasSize(1)))
-        .andExpect(jsonPath("$.collaborators[0].firstName").value("Luis"))
+        .andExpect(jsonPath("$.writers[*].firstName").value(contains("Mercedes", "Gabriel")))
+        .andExpect(jsonPath("$.illustrators[*].firstName").value(contains("Ana")))
+        .andExpect(jsonPath("$.translators[*].firstName").value(contains("Luis")))
+        .andExpect(jsonPath("$.editors[*].firstName").value(contains("Mercedes")))
         .andExpect(jsonPath("$.publisher.name").value("Alfaguara"))
         .andExpect(jsonPath("$.collection.name").value("Clasicos"))
         .andExpect(jsonPath("$.deweyNumber").value("863.64"))
@@ -357,7 +363,7 @@ class CatalogFlowTest extends IntegrationTestBase {
                     admin(),
                     json(
                         "title", "La piedra filosofal",
-                        "authorId", author,
+                        "writerIds", List.of(author),
                         "publisherId", publisher,
                         "collectionId", collection,
                         "collectionVolume", 3,
@@ -407,8 +413,22 @@ class CatalogFlowTest extends IntegrationTestBase {
     long potter = series(rowling, "Harry Potter");
     long alfaguara = publisher("Alfaguara");
 
-    doPost("/api/books", admin(), json("title", "Libro", "authorId", tolkien, "seriesId", potter))
+    doPost(
+            "/api/books",
+            admin(),
+            json("title", "Libro", "writerIds", List.of(tolkien), "seriesId", potter))
         .andExpect(status().isBadRequest());
+    // The series belongs to the first writer only
+    doPost(
+            "/api/books",
+            admin(),
+            json("title", "Libro", "writerIds", List.of(tolkien, rowling), "seriesId", potter))
+        .andExpect(status().isBadRequest());
+    doPost(
+            "/api/books",
+            admin(),
+            json("title", "Libro", "writerIds", List.of(rowling, tolkien), "seriesId", potter))
+        .andExpect(status().isCreated());
     doPost("/api/books", admin(), json("title", "Libro", "seriesId", potter))
         .andExpect(status().isBadRequest());
     doPost("/api/books", admin(), json("title", "Libro", "seriesVolume", 1))
@@ -422,17 +442,33 @@ class CatalogFlowTest extends IntegrationTestBase {
     long id =
         created(
             "/api/books",
-            json("title", "Libro", "authorId", rowling, "seriesId", potter, "seriesVolume", 1));
+            json(
+                "title",
+                "Libro",
+                "writerIds",
+                List.of(rowling),
+                "seriesId",
+                potter,
+                "seriesVolume",
+                1));
     doPut(
             "/api/books/" + id,
             admin(),
-            json("title", "Libro", "authorId", tolkien, "seriesId", potter, "seriesVolume", 1))
+            json(
+                "title",
+                "Libro",
+                "writerIds",
+                List.of(tolkien),
+                "seriesId",
+                potter,
+                "seriesVolume",
+                1))
         .andExpect(status().isBadRequest());
   }
 
   @Test
   void unknownReferencesReturn404() throws Exception {
-    doPost("/api/books", admin(), json("title", "Libro", "authorId", MISSING))
+    doPost("/api/books", admin(), json("title", "Libro", "writerIds", List.of(MISSING)))
         .andExpect(status().isNotFound());
     doPost("/api/books", admin(), json("title", "Libro", "publisherId", MISSING))
         .andExpect(status().isNotFound());
@@ -464,7 +500,7 @@ class CatalogFlowTest extends IntegrationTestBase {
   }
 
   @Test
-  void listBooksFiltersByPersonInAnyRole() throws Exception {
+  void listBooksFiltersByContributorAndRole() throws Exception {
     long garcia = author("Gabriel", "Garcia");
     long allende = author("Isabel", "Allende");
 
@@ -473,17 +509,24 @@ class CatalogFlowTest extends IntegrationTestBase {
         "/api/books",
         json(
             "title",
-            "Libro colaborativo",
-            "authorId",
-            allende,
-            "collaboratorIds",
+            "Libro traducido",
+            "writerIds",
+            List.of(allende),
+            "translatorIds",
             List.of(garcia)));
     book("Libro de Allende", "9780306406164", allende, null);
 
     mockMvc
-        .perform(get("/api/books").with(admin()).param("personId", String.valueOf(garcia)))
+        .perform(get("/api/books").with(admin()).param("contributorId", String.valueOf(garcia)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.content", hasSize(2)));
+    mockMvc
+        .perform(
+            get("/api/books")
+                .with(admin())
+                .param("contributorId", String.valueOf(garcia))
+                .param("role", "TRANSLATOR"))
+        .andExpect(jsonPath("$.content[*].title").value(contains("Libro traducido")));
   }
 
   @Test
@@ -518,8 +561,8 @@ class CatalogFlowTest extends IntegrationTestBase {
             "Uno",
             "isbn",
             "9780306406157",
-            "authorId",
-            rowling,
+            "writerIds",
+            List.of(rowling),
             "seriesId",
             potter,
             "seriesVolume",
@@ -533,8 +576,8 @@ class CatalogFlowTest extends IntegrationTestBase {
             "Dos",
             "isbn",
             "9780306406164",
-            "authorId",
-            rowling,
+            "writerIds",
+            List.of(rowling),
             "seriesId",
             potter,
             "seriesVolume",
@@ -614,7 +657,7 @@ class CatalogFlowTest extends IntegrationTestBase {
         List.of(
             doGet("/api/books/abc", admin()),
             doGet("/api/books?sort=noExiste,asc", admin()),
-            doPost("/api/books", admin(), "{\"title\":\"Libro\",\"authorId\":\"abc\"}"))) {
+            doPost("/api/books", admin(), "{\"title\":\"Libro\",\"writerIds\":[\"abc\"]}"))) {
       result
           .andExpect(status().isBadRequest())
           .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
@@ -639,8 +682,8 @@ class CatalogFlowTest extends IntegrationTestBase {
   }
 
   @Test
-  void editBookReplacesTagsAndCollaborators() throws Exception {
-    long collaborator = author("Luis", "Perez");
+  void editBookReplacesTagsAndContributors() throws Exception {
+    long illustrator = author("Luis", "Perez");
     long novela = tag("novela");
     long clasico = tag("clasico");
     long historia = tag("historia");
@@ -649,17 +692,17 @@ class CatalogFlowTest extends IntegrationTestBase {
             "/api/books",
             json(
                 "title", "Libro",
-                "collaboratorIds", List.of(collaborator),
+                "illustratorIds", List.of(illustrator),
                 "tagIds", List.of(novela, clasico)));
 
     doPut(
             "/api/books/" + id,
             admin(),
-            json("title", "Libro", "collaboratorIds", List.of(), "tagIds", List.of(historia)))
+            json("title", "Libro", "illustratorIds", List.of(), "tagIds", List.of(historia)))
         .andExpect(status().isOk());
 
     doGet("/api/books/" + id, admin())
-        .andExpect(jsonPath("$.collaborators", hasSize(0)))
+        .andExpect(jsonPath("$.illustrators", hasSize(0)))
         .andExpect(jsonPath("$.tags", hasSize(1)))
         .andExpect(jsonPath("$.tags[0].name").value("historia"));
   }
@@ -676,7 +719,7 @@ class CatalogFlowTest extends IntegrationTestBase {
             "/api/books",
             json(
                 "title", "Libro",
-                "authorId", author,
+                "writerIds", List.of(author),
                 "publisherId", publisher,
                 "collectionId", collection,
                 "collectionVolume", 2,
@@ -687,7 +730,7 @@ class CatalogFlowTest extends IntegrationTestBase {
 
     doPut("/api/books/" + id, admin(), json("title", "Libro"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.author").value(nullValue()))
+        .andExpect(jsonPath("$.writers", hasSize(0)))
         .andExpect(jsonPath("$.publisher").value(nullValue()))
         .andExpect(jsonPath("$.collection").value(nullValue()))
         .andExpect(jsonPath("$.collectionVolume").value(nullValue()))
@@ -768,7 +811,7 @@ class CatalogFlowTest extends IntegrationTestBase {
   void editBookWithUnknownReferenceOrIdIs404() throws Exception {
     long id = book("Libro", "9780306406157", null, null);
 
-    doPut("/api/books/" + id, admin(), json("title", "Libro", "authorId", MISSING))
+    doPut("/api/books/" + id, admin(), json("title", "Libro", "writerIds", List.of(MISSING)))
         .andExpect(status().isNotFound());
     doPut("/api/books/" + MISSING, admin(), json("title", "Libro"))
         .andExpect(status().isNotFound());

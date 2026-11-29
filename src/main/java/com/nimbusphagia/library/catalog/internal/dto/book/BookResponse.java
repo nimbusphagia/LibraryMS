@@ -8,6 +8,7 @@ import com.nimbusphagia.library.catalog.internal.dto.series.SeriesResponse;
 import com.nimbusphagia.library.catalog.internal.dto.subcategory.SubcategoryResponse;
 import com.nimbusphagia.library.catalog.internal.dto.tag.TagResponse;
 import com.nimbusphagia.library.catalog.internal.entity.Book;
+import com.nimbusphagia.library.catalog.internal.entity.ContributorRole;
 import java.util.List;
 
 public record BookResponse(
@@ -15,9 +16,10 @@ public record BookResponse(
     Long institutionId,
     String title,
     String description,
-    AuthorResponse author,
-    AuthorResponse illustrator,
-    List<AuthorResponse> collaborators,
+    List<AuthorResponse> writers,
+    List<AuthorResponse> illustrators,
+    List<AuthorResponse> translators,
+    List<AuthorResponse> editors,
     PublisherResponse publisher,
     CollectionResponse collection,
     Integer collectionVolume,
@@ -39,9 +41,10 @@ public record BookResponse(
         book.getInstitutionId(),
         book.getTitle(),
         book.getDescription(),
-        book.getAuthor() == null ? null : AuthorResponse.fromEntity(book.getAuthor()),
-        book.getIllustrator() == null ? null : AuthorResponse.fromEntity(book.getIllustrator()),
-        book.getCollaborators().stream().map(AuthorResponse::fromEntity).toList(),
+        contributors(book, ContributorRole.WRITER),
+        contributors(book, ContributorRole.ILLUSTRATOR),
+        contributors(book, ContributorRole.TRANSLATOR),
+        contributors(book, ContributorRole.EDITOR),
         book.getPublisher() == null ? null : PublisherResponse.fromEntity(book.getPublisher()),
         book.getCollection() == null ? null : CollectionResponse.fromEntity(book.getCollection()),
         book.getCollectionVolume(),
@@ -58,5 +61,12 @@ public record BookResponse(
         book.getDeweyNumber(),
         book.getTags().stream().map(TagResponse::fromEntity).toList(),
         book.isActive());
+  }
+
+  private static List<AuthorResponse> contributors(Book book, ContributorRole role) {
+    return book.getContributors().stream()
+        .filter(c -> c.getRole() == role)
+        .map(c -> AuthorResponse.fromEntity(c.getAuthor()))
+        .toList();
   }
 }
