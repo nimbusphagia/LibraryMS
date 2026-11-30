@@ -190,9 +190,15 @@ datos de referencia (Dewey, tabla de Málaga y esquemas de tejuelos).
 
 Para tener datos de prueba (dos instituciones con sus bibliotecas, un bibliotecario y un
 staff por institución, un catálogo compartido, algunos registros exclusivos y
-ejemplares en los estantes), con la app ya iniciada una vez:
+ejemplares con su tejuelo en los estantes), con la app ya iniciada una vez:
 
     docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/seed/catalog.sql
+
+Después se puede agregar actividad: lectores, préstamos abiertos, vencidos y
+cerrados con todos los resultados, ejemplares dañados en los estantes y
+tejuelos desactualizados por cambios en el catálogo:
+
+    docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/seed/activity.sql
 
 Las cuentas son `sanmartin.bibliotecario`, `sanmartin.staff`,
 `santarosa.bibliotecario` y `santarosa.staff`, todas con la contraseña
