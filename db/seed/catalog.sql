@@ -1,8 +1,99 @@
 -- Test data: two institutions with their libraries, a librarian and a staff account for each,
--- a shared catalog, a few exclusive records and copies on the shelves. Runs once against a
--- database where the app already created the owner; a second run does nothing.
+-- a shared catalog, a few exclusive records and labelled copies on the shelves. Runs once
+-- against a database where the app already created the owner; a second run does nothing.
 --
 --   docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/seed/catalog.sql
+
+-- The label functions mirror LabelDeriver and LabelTextComposer, so the seeded labels are the
+-- ones the app would create and a recomposition leaves them as they are.
+
+-- Lowercase words without accents, leaving out articles unless every word is one
+CREATE FUNCTION pg_temp.label_words(p_text TEXT) RETURNS TEXT[] LANGUAGE sql AS $$
+  WITH w AS (
+    SELECT word, n
+    FROM regexp_split_to_table(
+           lower(regexp_replace(normalize(coalesce(p_text, ''), NFD), '[̀-ͯ]', '', 'g')),
+           '[^a-z0-9]+') WITH ORDINALITY AS s (word, n)
+    WHERE word <> '')
+  SELECT coalesce(
+    (SELECT array_agg(word ORDER BY n) FROM w
+     WHERE word <> ALL (ARRAY['el', 'la', 'los', 'las', 'lo', 'un', 'una', 'unos', 'unas', 'de',
+                              'del', 'al', 'a', 'en', 'y', 'e', 'o', 'u', 'con', 'por', 'para',
+                              'the', 'an'])),
+    (SELECT array_agg(word ORDER BY n) FROM w));
+$$;
+
+-- Three letters, then the same starting at the 2nd or 3rd significant word
+CREATE FUNCTION pg_temp.title_options(p_title TEXT) RETURNS TEXT[] LANGUAGE plpgsql AS $$
+DECLARE
+  w      TEXT[] := pg_temp.label_words(p_title);
+  result TEXT[];
+  candidate TEXT;
+BEGIN
+  IF w IS NULL THEN
+    RETURN NULL;
+  END IF;
+  result := ARRAY[upper(left(array_to_string(w, ''), 3))];
+  FOR s IN 1 .. least(2, cardinality(w) - 1) LOOP
+    candidate := upper(left(array_to_string(w[s + 1:], ''), 3));
+    IF candidate <> ALL (result) THEN
+      result := result || candidate;
+    END IF;
+  END LOOP;
+  RETURN result;
+END $$;
+
+-- Three letters of the name, then four
+CREATE FUNCTION pg_temp.author_options(p_name TEXT) RETURNS TEXT[] LANGUAGE sql AS $$
+  SELECT CASE WHEN length(j) > 3 THEN ARRAY[upper(left(j, 3)), upper(left(j, 4))]
+              WHEN j <> '' THEN ARRAY[upper(j)] END
+  FROM (SELECT array_to_string(pg_temp.label_words(p_name), '') AS j) AS joined;
+$$;
+
+-- Each part's base value (alternative 0) and its alternatives
+CREATE FUNCTION pg_temp.label_options(p_book BIGINT)
+RETURNS TABLE (part TEXT, alternative BIGINT, value TEXT) LANGUAGE sql AS $$
+  SELECT o.part, o.n - 1, o.value
+  FROM book b
+  LEFT JOIN author a ON a.id = b.author_id
+  LEFT JOIN category c ON c.id = b.category_id
+  LEFT JOIN subcategory sc ON sc.id = b.subcategory_id
+  CROSS JOIN LATERAL (
+    SELECT 'CATEGORY', 1::BIGINT, c.code
+    UNION ALL SELECT 'SUBCATEGORY', 1, sc.code
+    UNION ALL SELECT 'DEWEY', 1, b.dewey_number
+    UNION ALL SELECT 'COLLECTION_VOLUME', 1, b.collection_volume::TEXT
+    UNION ALL SELECT 'SERIES_VOLUME', 1, b.series_volume::TEXT
+    UNION ALL SELECT 'TITLE', t.n, t.v FROM unnest(pg_temp.title_options(b.title)) WITH ORDINALITY AS t (v, n)
+    UNION ALL SELECT 'AUTHOR_LETTERS', t.n, t.v
+              FROM unnest(pg_temp.author_options(coalesce(a.last_name, a.first_name))) WITH ORDINALITY AS t (v, n)
+  ) AS o (part, n, value)
+  WHERE b.id = p_book AND o.value IS NOT NULL;
+$$;
+
+-- The parts of a layout in reading order, the copy number aside
+CREATE FUNCTION pg_temp.label_rules(p_layout JSONB)
+RETURNS TABLE (part TEXT, required BOOLEAN, ord BIGINT) LANGUAGE sql AS $$
+  SELECT r.rule ->> 'part', (r.rule ->> 'required')::BOOLEAN, row_number() OVER (ORDER BY l.n, r.n)
+  FROM jsonb_array_elements(p_layout -> 'lines') WITH ORDINALITY AS l (line, n)
+  CROSS JOIN LATERAL jsonb_array_elements(l.line -> 'parts') WITH ORDINALITY AS r (rule, n)
+  WHERE r.rule ->> 'part' <> 'COPY_NUMBER';
+$$;
+
+-- Lines joined with " / ", parts without a value skipped; a null copy number gives the code
+CREATE FUNCTION pg_temp.label_text(p_layout JSONB, p_parts JSONB, p_copy INT)
+RETURNS TEXT LANGUAGE sql AS $$
+  SELECT string_agg(text, ' / ' ORDER BY n)
+  FROM (SELECT l.n, string_agg(coalesce(r.rule ->> 'prefix', '') || v.value,
+                               coalesce(l.line ->> 'separator', '') ORDER BY r.n) AS text
+        FROM jsonb_array_elements(p_layout -> 'lines') WITH ORDINALITY AS l (line, n)
+        CROSS JOIN LATERAL jsonb_array_elements(l.line -> 'parts') WITH ORDINALITY AS r (rule, n)
+        CROSS JOIN LATERAL (SELECT CASE r.rule ->> 'part' WHEN 'COPY_NUMBER' THEN p_copy::TEXT
+                                   ELSE p_parts -> (r.rule ->> 'part') ->> 'value' END) AS v (value)
+        WHERE v.value IS NOT NULL
+        GROUP BY l.n, l.line) AS lines;
+$$;
+
 DO $$
 DECLARE
   v_org      BIGINT;
@@ -13,6 +104,22 @@ DECLARE
   v_native   BIGINT;
   v_lib      BIGINT;
   v_movement BIGINT;
+  v_scheme    BIGINT;
+  v_layout    JSONB;
+  v_librarian BIGINT;
+  v_book      BIGINT;
+  v_parts     JSONB;
+  v_missing   BOOLEAN;
+  v_try       JSONB;
+  v_code      TEXT;
+  v_label     BIGINT;
+  -- The first code the table suggests for each author, picked by hand as a librarian would
+  v_malaga    JSONB := '{"Lewis": "L54", "Rowling": "R87", "Quino": "Q7", "García Lorca": "G25",
+    "Conan Doyle": "C74", "de Saint-Exupéry": "D45", "Christie": "Ch84", "Neruda": "N44",
+    "Vargas Llosa": "V28", "Huxley": "H97", "Bradbury": "B81", "Borges": "B74",
+    "García Márquez": "G25", "Verne": "V52", "Sagan": "S16", "Hawking": "H27", "Cortázar": "C78",
+    "Arguedas": "A69", "Hemingway": "H38", "Dahl": "D12", "de Cervantes": "D23",
+    "Vallejo": "V24", "Huamán": "H82"}';
 BEGIN
   SELECT organization_id, id INTO v_org, v_owner FROM account WHERE role = 'OWNER' ORDER BY id LIMIT 1;
   IF v_org IS NULL THEN
@@ -242,8 +349,64 @@ BEGIN
     SELECT v_movement, id FROM copy WHERE library_id = v_lib;
   END LOOP;
 
-  RAISE NOTICE 'Seeded % books and % copies',
+  -- Labels, created and stuck by each institution's librarian: the library's scheme with the
+  -- derived values, plus the author's Malaga code. A book missing a required part (Native needs
+  -- an author and a subcategory) stays without a label.
+  FOR v_lib, v_scheme, v_layout, v_librarian IN
+    SELECT l.id, s.id, s.layout, a.id
+    FROM library l
+    JOIN label_scheme s ON s.id = l.label_scheme_id
+    JOIN account a ON a.institution_id = l.institution_id AND a.role = 'LIBRARIAN'
+    WHERE l.institution_id IN (v_inst1, v_inst2)
+    ORDER BY l.id
+  LOOP
+    FOR v_book IN SELECT DISTINCT book_id FROM copy WHERE library_id = v_lib ORDER BY book_id LOOP
+      SELECT jsonb_object_agg(r.part, jsonb_build_object('value', v.value, 'origin', v.origin))
+               FILTER (WHERE v.value IS NOT NULL),
+             bool_or(r.required AND v.value IS NULL)
+        INTO v_parts, v_missing
+      FROM pg_temp.label_rules(v_layout) r
+      LEFT JOIN LATERAL (
+        SELECT o.value, 'DERIVED' FROM pg_temp.label_options(v_book) o
+        WHERE o.part = r.part AND o.alternative = 0
+        UNION ALL
+        SELECT v_malaga ->> coalesce(a.last_name, a.first_name), 'MANUAL'
+        FROM book b JOIN author a ON a.id = b.author_id
+        WHERE b.id = v_book AND r.part = 'AUTHOR_MALAGA'
+      ) AS v (value, origin) ON true;
+      CONTINUE WHEN v_missing;
+
+      -- A code another book has takes the first free alternative, trying the title's first
+      v_code := NULL;
+      FOR v_try IN
+        SELECT jsonb_set(v_parts, ARRAY[o.part, 'value'], to_jsonb(o.value))
+        FROM pg_temp.label_rules(v_layout) r
+        JOIN pg_temp.label_options(v_book) o ON o.part = r.part
+        ORDER BY o.alternative > 0, r.part <> 'TITLE', r.ord, o.alternative
+      LOOP
+        v_code := pg_temp.label_text(v_layout, v_try, NULL);
+        EXIT WHEN NOT EXISTS (
+          SELECT 1 FROM book_label WHERE library_id = v_lib AND lower(code) = lower(v_code));
+        v_code := NULL;
+      END LOOP;
+      CONTINUE WHEN v_code IS NULL;
+
+      INSERT INTO book_label (library_id, book_id, scheme_id, layout, parts, code)
+        VALUES (v_lib, v_book, v_scheme, v_layout, v_try, v_code)
+        RETURNING id INTO v_label;
+      INSERT INTO book_label_revision (book_label_id, revision_number, scheme_id, parts, code,
+                                       changed_by_id, change_reason)
+        VALUES (v_label, 1, v_scheme, v_try, v_code, v_librarian, 'Initial label');
+      UPDATE copy SET placed_text = pg_temp.label_text(v_layout, v_try, iteration),
+                      placed_at = now(), placed_by_id = v_librarian
+      WHERE library_id = v_lib AND book_id = v_book;
+    END LOOP;
+  END LOOP;
+
+  RAISE NOTICE 'Seeded % books, % copies and % labels',
     (SELECT count(*) FROM book WHERE organization_id = v_org),
     (SELECT count(*) FROM copy c JOIN library l ON l.id = c.library_id
+     WHERE l.institution_id IN (v_inst1, v_inst2)),
+    (SELECT count(*) FROM book_label bl JOIN library l ON l.id = bl.library_id
      WHERE l.institution_id IN (v_inst1, v_inst2));
 END $$;

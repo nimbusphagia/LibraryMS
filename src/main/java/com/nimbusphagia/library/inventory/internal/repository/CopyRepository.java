@@ -86,4 +86,17 @@ public interface CopyRepository extends JpaRepository<Copy, Long>, JpaSpecificat
       @Param("libraryId") Long libraryId,
       @Param("bookIds") Set<Long> bookIds,
       @Param("statuses") Set<CopyStatus> statuses);
+
+  @EntityGraph(attributePaths = {"placedBy"})
+  @Query(
+      """
+      SELECT c FROM Copy c
+      WHERE c.library.institutionId = :institutionId
+        AND (:libraryId IS NULL OR c.library.id = :libraryId)
+        AND c.status IN :statuses
+      """)
+  List<Copy> findAllInInstitution(
+      @Param("institutionId") Long institutionId,
+      @Param("libraryId") Long libraryId,
+      @Param("statuses") Set<CopyStatus> statuses);
 }

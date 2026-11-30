@@ -16,4 +16,7 @@ public interface StockedBooks {
 
   // Copies on the shelves by book; books without copies are left out
   Map<Long, CopyCount> countCopies(Long institutionId, Long libraryId, Set<Long> bookIds);
+
+  // Every copy on the shelves, whichever book
+  StockSummary summarize(Long institutionId, Long libraryId);
 }

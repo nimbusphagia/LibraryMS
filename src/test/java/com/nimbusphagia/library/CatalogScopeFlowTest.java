@@ -219,5 +219,20 @@ class CatalogScopeFlowTest extends IntegrationTestBase {
         .andExpect(jsonPath("$.content[0].copies.total").value(1))
         .andExpect(jsonPath("$.content[0].copies.damaged").value(0));
     doGet("/api/books", as("admin")).andExpect(jsonPath("$.content[0].copies").isEmpty());
+
+    // The stock counts the whole catalog, not the page
+    long other = created(doPost("/api/books", as("admin"), "{\"title\":\"Otro\"}"));
+    doPost("/api/libraries/" + annex + "/stock-entries", as("staff"), entry.formatted(other, 2))
+        .andExpect(status().isCreated());
+    doGet(own("/books/stock"), as("staff"))
+        .andExpect(jsonPath("$.books").value(2))
+        .andExpect(jsonPath("$.copies.total").value(6))
+        .andExpect(jsonPath("$.copies.damaged").value(1))
+        .andExpect(jsonPath("$.copies.outdatedLabels").value(1));
+    doGet(own("/books/stock?libraryId=" + annex), as("staff"))
+        .andExpect(jsonPath("$.books").value(2))
+        .andExpect(jsonPath("$.copies.total").value(3))
+        .andExpect(jsonPath("$.copies.damaged").value(0));
+    doGet("/api/books/stock", as("admin")).andExpect(status().isBadRequest());
   }
 }

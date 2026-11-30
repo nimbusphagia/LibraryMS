@@ -1,6 +1,7 @@
 package com.nimbusphagia.library.inventory.internal.service;
 
 import com.nimbusphagia.library.catalog.CopyCount;
+import com.nimbusphagia.library.catalog.StockSummary;
 import com.nimbusphagia.library.catalog.StockedBooks;
 import com.nimbusphagia.library.catalog.internal.entity.Book;
 import com.nimbusphagia.library.inventory.internal.dto.label.CopyLabelResponse;
@@ -55,6 +56,15 @@ class StockedBooksImpl implements StockedBooks {
             Collectors.groupingBy(
                 c -> c.getBook().getId(),
                 Collectors.collectingAndThen(Collectors.toList(), ofBook -> count(ofBook, labels))));
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public StockSummary summarize(Long institutionId, Long libraryId) {
+    List<Copy> copies =
+        copyRepository.findAllInInstitution(institutionId, libraryId, CopyStatus.numberHolding());
+    long books = copies.stream().map(c -> c.getBook().getId()).distinct().count();
+    return new StockSummary(books, count(copies, labelService.labelsOf(copies)));
   }
 
   private static CopyCount count(List<Copy> copies, Map<Long, CopyLabelResponse> labels) {

@@ -4,6 +4,7 @@ import static com.nimbusphagia.library.catalog.internal.repository.CatalogSpecif
 
 import com.nimbusphagia.library.catalog.CopyCount;
 import com.nimbusphagia.library.catalog.LabelPart;
+import com.nimbusphagia.library.catalog.StockSummary;
 import com.nimbusphagia.library.catalog.StockedBooks;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookFilter;
 import com.nimbusphagia.library.catalog.internal.dto.book.BookRequest;
@@ -115,6 +116,14 @@ public class BookService {
             books.stream().map(Book::getId).collect(Collectors.toSet()));
     return books.map(
         b -> BookResponse.fromEntity(b, copies.getOrDefault(b.getId(), NO_COPIES)));
+  }
+
+  @Transactional(readOnly = true)
+  public StockSummary summarizeStock(Long institutionId, Long libraryId) {
+    if (institutionId == null) {
+      throw new BadRequestException("Only an institution's catalog has stock");
+    }
+    return stockedBooks.summarize(institutionId, libraryId);
   }
 
   @Transactional
