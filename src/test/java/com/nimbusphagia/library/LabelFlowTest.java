@@ -328,12 +328,12 @@ class LabelFlowTest extends IntegrationTestBase {
     send(put("/api/categories/" + novela), as("admin"), category.formatted("NAR"))
         .andExpect(status().isOk());
 
-    pattern(quijote).andExpect(jsonPath("$.code").value("NAR-QUI"));
+    pattern(quijote).andExpect(jsonPath("$.code").value("NAR / QUI"));
     copyLabel(placed)
         .andExpect(jsonPath("$.state").value("OUTDATED"))
-        .andExpect(jsonPath("$.placedText").value("NOV-QUI / c.1"))
-        .andExpect(jsonPath("$.text").value("NAR-QUI / c.1"));
-    copyLabel(unlabelled).andExpect(jsonPath("$.text").value("NAR-QUI / c.2"));
+        .andExpect(jsonPath("$.placedText").value("NOV / QUI / c.1"))
+        .andExpect(jsonPath("$.text").value("NAR / QUI / c.1"));
+    copyLabel(unlabelled).andExpect(jsonPath("$.text").value("NAR / QUI / c.2"));
     pending().andExpect(jsonPath("$[*].copyId", contains((int) placed, (int) unlabelled)));
     refresh(quijote, null).andExpect(status().isBadRequest());
 
@@ -341,7 +341,7 @@ class LabelFlowTest extends IntegrationTestBase {
         .andExpect(status().isOk());
     copyLabel(placed).andExpect(jsonPath("$.state").value("LABELLED"));
     // Printed before the change was undone
-    markPlaced(unlabelled, "NAR-QUI / c.2").andExpect(status().isConflict());
+    markPlaced(unlabelled, "NAR / QUI / c.2").andExpect(status().isConflict());
   }
 
   @Test
@@ -391,8 +391,8 @@ class LabelFlowTest extends IntegrationTestBase {
       String text = new PDFTextStripper().getText(pdf);
       assertThat(text)
           .containsSubsequence(
-              "#" + second, "NOV-QUI", "c.2", "#" + first, "c.1", "#" + polishCopy)
-          .contains("?OD-LAL")
+              "#" + second, "NOV", "QUI", "c.2", "#" + first, "c.1", "#" + polishCopy)
+          .containsSubsequence("?OD", "LAL")
           .doesNotContain(" / ");
     }
 

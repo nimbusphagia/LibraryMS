@@ -150,6 +150,15 @@ public class LabelSchemeService {
     if (layout.rules().anyMatch(r -> r.part() == LabelPart.AUTHOR_MALAGA && !r.editable())) {
       throw new BadRequestException("The Malaga code must be editable");
     }
+    // The book owns its volumes and only has one alongside its collection or series
+    if (layout
+        .rules()
+        .anyMatch(
+            r ->
+                (r.part() == LabelPart.COLLECTION_VOLUME || r.part() == LabelPart.SERIES_VOLUME)
+                    && r.editable())) {
+      throw new BadRequestException("Collection and series volumes cannot be editable");
+    }
   }
 
   private Long actorId() {
