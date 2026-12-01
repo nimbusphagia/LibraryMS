@@ -20,9 +20,8 @@ CREATE UNIQUE INDEX uq_label_scheme_organization_name_lower
 -- The system needs both templates to work, so they are created here and not in a seed
 INSERT INTO label_scheme (name, layout) VALUES
   ('Spring', '{"lines": [
-     {"separator": "-", "parts": [
-       {"part": "CATEGORY", "required": false, "editable": true},
-       {"part": "TITLE", "required": true, "editable": true}]},
+     {"separator": "", "parts": [{"part": "CATEGORY", "required": false, "editable": true}]},
+     {"separator": "", "parts": [{"part": "TITLE", "required": true, "editable": true}]},
      {"separator": "", "parts": [{"part": "DEWEY", "required": false, "editable": true}]},
      {"separator": "", "parts": [{"part": "AUTHOR_MALAGA", "required": false, "editable": true}]},
      {"separator": "", "parts": [
