@@ -26,9 +26,9 @@ INSERT INTO label_scheme (name, layout) VALUES
      {"separator": "", "parts": [{"part": "DEWEY", "required": false, "editable": true}]},
      {"separator": "", "parts": [{"part": "AUTHOR_MALAGA", "required": false, "editable": true}]},
      {"separator": "", "parts": [
-       {"part": "COLLECTION_VOLUME", "required": false, "editable": true, "prefix": "v."}]},
+       {"part": "COLLECTION_VOLUME", "required": false, "editable": false, "prefix": "v."}]},
      {"separator": "", "parts": [
-       {"part": "SERIES_VOLUME", "required": false, "editable": true, "prefix": "t."}]},
+       {"part": "SERIES_VOLUME", "required": false, "editable": false, "prefix": "t."}]},
      {"separator": "", "parts": [
        {"part": "COPY_NUMBER", "required": true, "editable": false, "prefix": "c."}]}]}'),
   ('Native', '{"lines": [
