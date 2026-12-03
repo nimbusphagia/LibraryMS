@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -101,7 +102,7 @@ public class LoanQueryService {
   // Helpers
 
   private long count(Long libraryId, LoanStatus status, Instant now, ZoneId zone) {
-    LoanFilter filter = new LoanFilter(null, null, status, null, null);
+    LoanFilter filter = new LoanFilter(null, null, Set.of(status), null, null);
     return movementRepository.count(LoanSpecifications.from(libraryId, filter, now, zone));
   }
 
