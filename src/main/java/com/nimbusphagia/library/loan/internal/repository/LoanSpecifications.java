@@ -39,7 +39,7 @@ public final class LoanSpecifications {
                 root.<Instant>get("createdAt"),
                 f.createdTo().plusDays(1).atStartOfDay(zone).toInstant()));
       }
-      if (f.status() != null) {
+      if (!f.status().isEmpty()) {
         Subquery<Long> openLines = query.subquery(Long.class);
         Root<LoanMovementLine> line = openLines.from(LoanMovementLine.class);
         openLines
@@ -47,17 +47,19 @@ public final class LoanSpecifications {
             .where(cb.equal(line.get("movement"), root), cb.isNull(line.get("resolvedAt")));
         Predicate hasOpenLines = cb.exists(openLines);
 
-        switch (f.status()) {
-          case CLOSED -> predicates.add(cb.not(hasOpenLines));
-          case OVERDUE -> {
-            predicates.add(hasOpenLines);
-            predicates.add(cb.lessThan(root.<Instant>get("expiresBy"), now));
-          }
-          case OPEN -> {
-            predicates.add(hasOpenLines);
-            predicates.add(cb.greaterThanOrEqualTo(root.<Instant>get("expiresBy"), now));
-          }
-        }
+        Predicate inTime = cb.greaterThanOrEqualTo(root.<Instant>get("expiresBy"), now);
+
+        predicates.add(
+            cb.or(
+                f.status().stream()
+                    .map(
+                        status ->
+                            switch (status) {
+                              case CLOSED -> cb.not(hasOpenLines);
+                              case OVERDUE -> cb.and(hasOpenLines, cb.not(inTime));
+                              case OPEN -> cb.and(hasOpenLines, inTime);
+                            })
+                    .toArray(Predicate[]::new)));
       }
       return cb.and(predicates.toArray(Predicate[]::new));
     };

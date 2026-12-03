@@ -325,6 +325,21 @@ class VisitorFlowTest extends IntegrationTestBase {
         .andExpect(jsonPath("$.content[0].loanedByRole").value("LIBRARIAN"))
         .andExpect(jsonPath("$.content[0].daysLate").value(0));
 
+    // Several statuses add up
+    mockMvc
+        .perform(get(loans).param("status", "OVERDUE").with(as("staff")))
+        .andExpect(jsonPath("$.content.length()").value(1))
+        .andExpect(jsonPath("$.content[0].id").value(overdue));
+    mockMvc
+        .perform(get(loans).param("status", "OPEN", "OVERDUE").with(as("staff")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.content.length()").value(2))
+        .andExpect(jsonPath("$.content[0].status").value("OPEN"))
+        .andExpect(jsonPath("$.content[1].status").value("OVERDUE"));
+    mockMvc
+        .perform(get(loans).param("status", "OPEN", "OVERDUE", "CLOSED").with(as("staff")))
+        .andExpect(jsonPath("$.content.length()").value(3));
+
     mockMvc
         .perform(get(loans + "/summary").with(as("staff")))
         .andExpect(status().isOk())
