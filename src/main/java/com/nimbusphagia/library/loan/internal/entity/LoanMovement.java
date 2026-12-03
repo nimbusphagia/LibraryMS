@@ -10,6 +10,8 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -41,4 +43,13 @@ public class LoanMovement extends BaseEntity {
 
   @Column(columnDefinition = "text")
   private String notes;
+
+  // Calendar days past the due date in the institution's time zone
+  public int daysLateAt(Instant at, ZoneId zone) {
+    return (int)
+        Math.max(
+            0,
+            ChronoUnit.DAYS.between(
+                expiresBy.atZone(zone).toLocalDate(), at.atZone(zone).toLocalDate()));
+  }
 }

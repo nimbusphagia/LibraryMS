@@ -9,6 +9,7 @@ public record LoanLineDetailResponse(
     Long bookId,
     String bookTitle,
     Integer iteration,
+    String label,
     boolean damaged,
     Instant resolvedAt,
     Long resolvedById,

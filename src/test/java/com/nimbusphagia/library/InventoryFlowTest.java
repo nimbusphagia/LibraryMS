@@ -419,4 +419,29 @@ class InventoryFlowTest extends IntegrationTestBase {
     transfer(copy(), other, "admin").andExpect(status().isBadRequest());
     transfer(copy(), library, "librarian").andExpect(status().isBadRequest());
   }
+
+  @Test
+  void loanLinesShowTheLabelOnTheCopyOrTheOneItShouldHave() throws Exception {
+    long unlabelled = copy();
+    String expected =
+        JsonPath.read(
+            mockMvc
+                .perform(
+                    get("/api/libraries/" + library + "/copies/" + unlabelled + "/label")
+                        .with(as("staff")))
+                .andReturn()
+                .getResponse()
+                .getContentAsString(),
+            "$.text");
+    resolution(unlabelled, "DISCARDED", "librarian")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.lines[0].label").value(expected));
+
+    long labelled = copy();
+    placeLabel(library, labelled);
+    jdbc.update("UPDATE copy SET placed_text = 'OLD 1' WHERE id = ?", labelled);
+    resolution(labelled, "LOST", "librarian")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.lines[0].label").value("OLD 1"));
+  }
 }

@@ -1,6 +1,7 @@
 package com.nimbusphagia.library.loan.internal.controller;
 
 import com.nimbusphagia.library.account.AccountPrincipal;
+import com.nimbusphagia.library.loan.internal.dto.loan.LoanCountResponse;
 import com.nimbusphagia.library.loan.internal.dto.loan.LoanDetailResponse;
 import com.nimbusphagia.library.loan.internal.dto.loan.LoanFilter;
 import com.nimbusphagia.library.loan.internal.dto.loan.LoanRequest;
@@ -43,6 +44,12 @@ class LoanController {
       @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
           Pageable pageable) {
     return queryService.findAll(libraryId, filter, pageable);
+  }
+
+  // The whole library's loans, not just a page of them
+  @GetMapping("/summary")
+  LoanCountResponse summarize(@PathVariable Long libraryId) {
+    return queryService.summarize(libraryId);
   }
 
   @GetMapping("/{loanId}")

@@ -21,7 +21,6 @@ import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -100,13 +99,7 @@ public class LoanResolutionService {
 
     Instant now = clock.instant();
     ZoneId zone = organizationApi.zoneOfLibrary(libraryId);
-    int daysLate =
-        (int)
-            Math.max(
-                0,
-                ChronoUnit.DAYS.between(
-                    movement.getExpiresBy().atZone(zone).toLocalDate(),
-                    now.atZone(zone).toLocalDate()));
+    int daysLate = movement.daysLateAt(now, zone);
     Account actor = entityManager.getReference(Account.class, actorId);
     for (LoanMovementLine line : byId.values()) {
       line.setResolvedAt(now);
