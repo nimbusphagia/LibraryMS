@@ -14,27 +14,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface LoanMovementLineRepository extends JpaRepository<LoanMovementLine, Long> {
 
-  interface LineCount {
-    Long getMovementId();
-
-    Long getTotal();
-
-    Long getOpenCount();
-  }
-
-  @Query(
-      """
-      SELECT l.movement.id AS movementId,
-             COUNT(l) AS total,
-             SUM(CASE WHEN l.resolvedAt IS NULL THEN 1L ELSE 0L END) AS openCount
-      FROM LoanMovementLine l
-      WHERE l.movement.id IN :ids
-      GROUP BY l.movement.id
-      """)
-  List<LineCount> countByMovementIds(@Param("ids") Collection<Long> ids);
-
   @EntityGraph(attributePaths = {"copy", "resolvedBy"})
-  List<LoanMovementLine> findByMovementIdOrderByIdAsc(Long movementId);
+  List<LoanMovementLine> findByMovementIdInOrderByIdAsc(Collection<Long> movementIds);
 
   @Query(
       """

@@ -5,6 +5,10 @@ import java.util.Set;
 
 public interface InventoryApi {
 
+  // By copy id: the label stuck on the copy or, without one, the one it should show. Copies
+  // without either are left out
+  Map<Long, String> getLabelTexts(Set<Long> copyIds);
+
   // Damaged copies are only lent when allowDamaged is set
   void reserveForLoan(Long libraryId, Set<Long> copyIds, boolean allowDamaged);
 

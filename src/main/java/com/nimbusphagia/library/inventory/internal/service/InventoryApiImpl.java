@@ -5,6 +5,7 @@ import com.nimbusphagia.library.exception.custom.BadRequestException;
 import com.nimbusphagia.library.exception.custom.ForbiddenException;
 import com.nimbusphagia.library.exception.custom.ResourceNotFoundException;
 import com.nimbusphagia.library.inventory.InventoryApi;
+import com.nimbusphagia.library.inventory.internal.dto.label.CopyLabelResponse;
 import com.nimbusphagia.library.inventory.internal.entity.Copy;
 import com.nimbusphagia.library.inventory.internal.entity.CopyStatus;
 import com.nimbusphagia.library.inventory.internal.entity.Library;
@@ -28,6 +29,21 @@ public class InventoryApiImpl implements InventoryApi {
   private final CopyRepository copyRepository;
   private final StockMovementService stockMovementService;
   private final CopyService copyService;
+  private final LabelService labelService;
+
+  @Override
+  @Transactional(readOnly = true)
+  public Map<Long, String> getLabelTexts(Set<Long> copyIds) {
+    Map<Long, String> texts = new HashMap<>();
+    for (CopyLabelResponse label :
+        labelService.labelsOf(copyRepository.findAllById(copyIds)).values()) {
+      String text = label.placedText() != null ? label.placedText() : label.text();
+      if (text != null) {
+        texts.put(label.copyId(), text);
+      }
+    }
+    return texts;
+  }
 
   @Override
   @Transactional(propagation = Propagation.MANDATORY)

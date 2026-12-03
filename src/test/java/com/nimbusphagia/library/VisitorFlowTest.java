@@ -279,4 +279,57 @@ class VisitorFlowTest extends IntegrationTestBase {
         .andExpect(jsonPath("$.code").value("REQUIRES_LIBRARIAN"));
     lend(library, visitor, damaged, "librarian").andExpect(status().isCreated());
   }
+
+  @Test
+  void theLoanListingTellsWhoLentEachLoanItsDelayAndItsCopies() throws Exception {
+    long visitor = visitor(institutionId, role(institutionId));
+    long library = library(institutionId);
+    String loans = "/api/libraries/" + library + "/loans";
+    long closed = lendAll(library, visitor, copy(library));
+    jdbc.update(
+        "UPDATE loan_movement SET created_at = now() - interval '40 days',"
+            + " expires_by = now() - interval '2 days'");
+    resolveAll(library, closed, "RETURNED").andExpect(status().isOk());
+    // The delay of a closed loan no longer grows
+    jdbc.update("UPDATE loan_movement SET expires_by = now() - interval '9 days'");
+
+    long overdue = lendAll(library, visitor, copy(library), copy(library));
+    jdbc.update(
+        "UPDATE loan_movement SET created_at = now() - interval '30 days',"
+            + " expires_by = now() - interval '3 days' WHERE id = ?",
+        overdue);
+    long other =
+        created(
+            doPost(
+                "/api/institutions/" + institutionId + "/visitors",
+                as("staff"),
+                "{\"name\":\"Bea\",\"roleId\":"
+                    + jdbc.queryForObject("SELECT id FROM visitor_role", Long.class)
+                    + "}"));
+    lend(library, other, copy(library), "librarian").andExpect(status().isCreated());
+
+    mockMvc
+        .perform(get(loans).param("visitorId", String.valueOf(visitor)).with(as("staff")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.content.length()").value(2))
+        .andExpect(jsonPath("$.content[0].id").value(overdue))
+        .andExpect(jsonPath("$.content[0].loanedByRole").value("STAFF"))
+        .andExpect(jsonPath("$.content[0].daysLate").value(3))
+        .andExpect(jsonPath("$.content[0].openLineCount").value(2))
+        .andExpect(jsonPath("$.content[0].lines.length()").value(2))
+        .andExpect(jsonPath("$.content[0].lines[0].bookTitle").value("Book"))
+        .andExpect(jsonPath("$.content[1].status").value("CLOSED"))
+        .andExpect(jsonPath("$.content[1].daysLate").value(2));
+    mockMvc
+        .perform(get(loans).param("visitorId", String.valueOf(other)).with(as("staff")))
+        .andExpect(jsonPath("$.content[0].loanedByRole").value("LIBRARIAN"))
+        .andExpect(jsonPath("$.content[0].daysLate").value(0));
+
+    mockMvc
+        .perform(get(loans + "/summary").with(as("staff")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.open").value(1))
+        .andExpect(jsonPath("$.overdue").value(1))
+        .andExpect(jsonPath("$.closed").value(1));
+  }
 }
