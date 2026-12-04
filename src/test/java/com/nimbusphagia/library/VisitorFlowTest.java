@@ -239,7 +239,7 @@ class VisitorFlowTest extends IntegrationTestBase {
   }
 
   @Test
-  void overdueLoansBlockNewOnesAndOpenLoansBlockDeactivation() throws Exception {
+  void overdueLoansInAnyLibraryBlockNewOnesAndOpenLoansBlockDeactivation() throws Exception {
     long visitor = visitor(institutionId, role(institutionId));
     long library = library(institutionId);
     lend(library, visitor, copy(library), "staff").andExpect(status().isCreated());
@@ -259,8 +259,85 @@ class VisitorFlowTest extends IntegrationTestBase {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("OVERDUE_LOANS"));
 
+    // The block covers the institution and says where the copies are
     long annex = library(institutionId, "Annex");
-    lend(annex, visitor, copy(annex), "staff").andExpect(status().isCreated());
+    lend(annex, visitor, copy(annex), "staff")
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("OVERDUE_LOANS"))
+        .andExpect(jsonPath("$.openLoans[0].library.id").value(library))
+        .andExpect(jsonPath("$.openLoans[0].overdue").value(1));
+  }
+
+  @Test
+  void reputationSpansTheLibrariesAndTellsWhereEachInfractionHappened() throws Exception {
+    long role = role(institutionId);
+    String visitors = "/api/institutions/" + institutionId + "/visitors";
+    long ana = visitor(institutionId, role);
+    long bea = created(doPost(visitors, as("staff"), "{\"name\":\"Bea\",\"roleId\":" + role + "}"));
+    long cris =
+        created(doPost(visitors, as("staff"), "{\"name\":\"Cris\",\"roleId\":" + role + "}"));
+    mockMvc
+        .perform(patch(visitors + "/" + cris + "/deactivate").with(as("staff")).with(csrf()))
+        .andExpect(status().isOk());
+    long main = library(institutionId);
+    long annex = library(institutionId, "Annex");
+
+    long loan = lendAll(main, ana, copy(main), copy(main), copy(main));
+    jdbc.update(
+        "UPDATE loan_movement SET created_at = now() - interval '30 days',"
+            + " expires_by = now() - interval '2 days'");
+    resolveAll(main, loan, "RETURNED").andExpect(status().isOk());
+    long noise =
+        created(
+            doPost(
+                "/api/institutions/" + institutionId + "/incident-types",
+                as("librarian"),
+                "{\"name\":\"Noise\",\"weight\":2,\"serious\":false}"));
+    created(
+        doPost(
+            visitors + "/" + ana + "/incidents",
+            as("librarian"),
+            "{\"typeId\":" + noise + ",\"libraryId\":" + annex + "}"));
+    lend(annex, ana, copy(annex), "staff").andExpect(status().isCreated());
+
+    mockMvc
+        .perform(get(visitors + "/" + ana).with(as("staff")))
+        .andExpect(jsonPath("$.reputation").value("REGULAR"))
+        .andExpect(jsonPath("$.reputationBreakdown.length()").value(2))
+        .andExpect(jsonPath("$.reputationBreakdown[0].library.name").value("Annex"))
+        .andExpect(jsonPath("$.reputationBreakdown[0].incidentPoints").value(2))
+        .andExpect(jsonPath("$.reputationBreakdown[1].library.name").value("Main"))
+        .andExpect(jsonPath("$.reputationBreakdown[1].late").value(3))
+        .andExpect(jsonPath("$.openLoans.length()").value(1))
+        .andExpect(jsonPath("$.openLoans[0].library.id").value(annex))
+        .andExpect(jsonPath("$.openLoans[0].open").value(1));
+    mockMvc
+        .perform(get(visitors + "/" + ana + "/incidents").with(as("staff")))
+        .andExpect(jsonPath("$[0].library.id").value(annex));
+
+    // Inactive visitors stay out unless asked for
+    mockMvc
+        .perform(get(visitors).param("reputation", "NEW").with(as("staff")))
+        .andExpect(jsonPath("$.content.length()").value(1))
+        .andExpect(jsonPath("$.content[0].id").value(bea));
+    mockMvc
+        .perform(get(visitors).param("reputation", "REGULAR", "AT_RISK").with(as("staff")))
+        .andExpect(jsonPath("$.content.length()").value(1))
+        .andExpect(jsonPath("$.content[0].id").value(ana));
+    mockMvc
+        .perform(get(visitors).param("active", "false").with(as("staff")))
+        .andExpect(jsonPath("$.content.length()").value(1))
+        .andExpect(jsonPath("$.content[0].id").value(cris));
+
+    mockMvc
+        .perform(get(visitors + "/summary").with(as("staff")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.total").value(2))
+        .andExpect(jsonPath("$.reputation.NEW").value(1))
+        .andExpect(jsonPath("$.reputation.REGULAR").value(1))
+        .andExpect(jsonPath("$.reputation.AT_RISK").value(0))
+        .andExpect(jsonPath("$.withIncidents").value(1))
+        .andExpect(jsonPath("$.withOverdueLoans").value(0));
   }
 
   @Test

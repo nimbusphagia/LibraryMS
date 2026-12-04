@@ -10,6 +10,7 @@ import com.nimbusphagia.library.inventory.internal.entity.Copy;
 import com.nimbusphagia.library.inventory.internal.entity.Library;
 import com.nimbusphagia.library.loan.internal.dto.loan.LoanRequest;
 import com.nimbusphagia.library.loan.internal.dto.loan.LoanResponse;
+import com.nimbusphagia.library.loan.internal.dto.visitor.OpenLoansResponse;
 import com.nimbusphagia.library.loan.internal.entity.LoanMovement;
 import com.nimbusphagia.library.loan.internal.entity.LoanMovementLine;
 import com.nimbusphagia.library.loan.internal.entity.Visitor;
@@ -17,18 +18,21 @@ import com.nimbusphagia.library.loan.internal.entity.VisitorRole;
 import com.nimbusphagia.library.loan.internal.repository.LoanMovementLineRepository;
 import com.nimbusphagia.library.loan.internal.repository.LoanMovementRepository;
 import com.nimbusphagia.library.loan.internal.repository.VisitorRepository;
+import com.nimbusphagia.library.loan.internal.repository.VisitorStatsRepository;
 import com.nimbusphagia.library.organization.AccessGuard;
 import com.nimbusphagia.library.organization.OrganizationApi;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.ToLongFunction;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,6 +44,7 @@ public class LoanService {
   private final VisitorRepository visitorRepository;
   private final LoanMovementRepository movementRepository;
   private final LoanMovementLineRepository lineRepository;
+  private final VisitorStatsRepository statsRepository;
   private final InventoryApi inventoryApi;
   private final EntityManager entityManager;
   private final OrganizationApi organizationApi;
@@ -62,22 +67,35 @@ public class LoanService {
     if (!Boolean.TRUE.equals(visitor.getActive())) {
       throw new BadRequestException("This visitor is inactive");
     }
+    // Counted across the institution's libraries, like the reputation; the errors list them so
+    // the front can point to the library holding the copies
     VisitorRole role = visitor.getRole();
-    long overdue =
-        lineRepository.countOverdueByVisitorIdAndLibraryId(
-            visitor.getId(), libraryId, clock.instant().minus(Duration.ofDays(role.getGraceDays())));
+    List<OpenLoansResponse> openLoans =
+        statsRepository.findOpenLoansByLibrary(visitor.getId()).stream()
+            .map(OpenLoansResponse::of)
+            .toList();
+    long overdue = openLoans.stream().mapToLong(OpenLoansResponse::overdue).sum();
     if (overdue >= role.getOverdueBlockThreshold()) {
       throw new ConflictException(
           ErrorCodes.OVERDUE_LOANS,
-          "The visitor has " + overdue + " overdue copy(ies) in this library; return them first");
+          "The visitor has "
+              + overdue
+              + " overdue copy(ies) ("
+              + byLibrary(openLoans, OpenLoansResponse::overdue)
+              + "); return them first",
+          Map.of("openLoans", openLoans));
     }
-    long open = lineRepository.countOpenByVisitorIdAndLibraryId(visitor.getId(), libraryId);
+    long open = openLoans.stream().mapToLong(OpenLoansResponse::open).sum();
     if (open + copyIds.size() > role.getMaxActiveLoans()) {
       throw new ConflictException(
+          ErrorCodes.LOAN_LIMIT_EXCEEDED,
           "Loan limit exceeded: the visitor has "
               + open
-              + " open loan(s) in this library and the maximum is "
-              + role.getMaxActiveLoans());
+              + " open loan(s) ("
+              + byLibrary(openLoans, OpenLoansResponse::open)
+              + ") and the maximum is "
+              + role.getMaxActiveLoans(),
+          Map.of("openLoans", openLoans));
     }
 
     Instant expiresBy = endOfDay(role.getMaxDays(), organizationApi.zoneOfLibrary(libraryId));
@@ -112,5 +130,14 @@ public class LoanService {
   private Instant endOfDay(int maxDays, ZoneId zone) {
     LocalDate lastDay = LocalDate.now(clock.withZone(zone)).plusDays(maxDays);
     return lastDay.plusDays(1).atStartOfDay(zone).toInstant().minus(1, ChronoUnit.MICROS);
+  }
+
+  // "2 in Annex, 1 in Main"
+  private static String byLibrary(
+      List<OpenLoansResponse> openLoans, ToLongFunction<OpenLoansResponse> count) {
+    return openLoans.stream()
+        .filter(o -> count.applyAsLong(o) > 0)
+        .map(o -> count.applyAsLong(o) + " in " + o.library().name())
+        .collect(Collectors.joining(", "));
   }
 }
