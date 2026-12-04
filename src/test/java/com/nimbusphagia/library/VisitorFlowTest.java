@@ -269,6 +269,25 @@ class VisitorFlowTest extends IntegrationTestBase {
   }
 
   @Test
+  void theLoanLimitCountsTheCopiesOutInEveryLibrary() throws Exception {
+    long visitor = visitor(institutionId, role(institutionId));
+    long main = library(institutionId);
+    long annex = library(institutionId, "Annex");
+    lendAll(main, visitor, copy(main), copy(main), copy(main));
+
+    doPost(
+            "/api/libraries/" + annex + "/loans",
+            as("staff"),
+            "{\"visitorId\":" + visitor + ",\"copyIds\":[" + copy(annex) + "," + copy(annex) + ","
+                + copy(annex) + "]}")
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LOAN_LIMIT_EXCEEDED"))
+        .andExpect(jsonPath("$.openLoans[0].library.id").value(main))
+        .andExpect(jsonPath("$.openLoans[0].open").value(3));
+    lendAll(annex, visitor, copy(annex), copy(annex));
+  }
+
+  @Test
   void reputationSpansTheLibrariesAndTellsWhereEachInfractionHappened() throws Exception {
     long role = role(institutionId);
     String visitors = "/api/institutions/" + institutionId + "/visitors";
@@ -293,11 +312,22 @@ class VisitorFlowTest extends IntegrationTestBase {
                 "/api/institutions/" + institutionId + "/incident-types",
                 as("librarian"),
                 "{\"name\":\"Noise\",\"weight\":2,\"serious\":false}"));
+    String incidents = visitors + "/" + ana + "/incidents";
     created(
         doPost(
-            visitors + "/" + ana + "/incidents",
+            incidents, as("librarian"), "{\"typeId\":" + noise + ",\"libraryId\":" + annex + "}"));
+    // An incident on a loan stays in the loan's library, and only the institution's libraries count
+    long line =
+        jdbc.queryForObject(
+            "SELECT id FROM loan_movement_line WHERE loan_movement_id = ? LIMIT 1", Long.class, loan);
+    doPost(
+            incidents,
             as("librarian"),
-            "{\"typeId\":" + noise + ",\"libraryId\":" + annex + "}"));
+            "{\"typeId\":" + noise + ",\"loanLineId\":" + line + ",\"libraryId\":" + annex + "}")
+        .andExpect(status().isBadRequest());
+    long elsewhere = library(createInstitution(organizationId, "Other school"));
+    doPost(incidents, as("librarian"), "{\"typeId\":" + noise + ",\"libraryId\":" + elsewhere + "}")
+        .andExpect(status().isNotFound());
     lend(annex, ana, copy(annex), "staff").andExpect(status().isCreated());
 
     mockMvc
