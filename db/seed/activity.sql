@@ -1,6 +1,7 @@
 -- Test activity on top of catalog.sql: visitors, loans in every state (open, overdue, partly
--- returned, returned on time and late, damaged, lost and discarded), damaged copies still on
--- the shelves and labels left outdated by catalog changes. Runs once; a second run does nothing.
+-- returned, returned on time and late, damaged, lost and discarded), visitors with loans in two
+-- libraries, incidents that put one visitor at risk, damaged copies still on the shelves and
+-- labels left outdated by catalog changes. Runs once; a second run does nothing.
 --
 --   docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/seed/activity.sql
 
@@ -196,7 +197,8 @@ BEGIN
   -- Loans oldest first in each library, so a copy is never in two at once. Students keep a copy
   -- 7 days and teachers 10; staff lends, a librarian resolves the lost and discarded ones.
 
-  -- Biblioteca Primaria: Diego is blocked by an overdue loan, Mateo has one copy still out
+  -- Biblioteca Primaria: Diego is blocked by an overdue loan in every library of the school, Mateo
+  -- has one copy still out and Camila, a Secundaria student, also borrows here
   v_loan := pg_temp.lend(v_prim, 'Lucía Quispe', v_sm_staff, 3, 60);
   PERFORM pg_temp.settle(v_loan, '{RETURNED,RETURNED,RETURNED}', 56, v_sm_staff);
   v_loan := pg_temp.lend(v_prim, 'Mateo Huamán', v_sm_staff, 2, 50);
@@ -211,16 +213,20 @@ BEGIN
   v_loan := pg_temp.lend(v_prim, 'Mateo Huamán', v_sm_staff, 2, 12);
   PERFORM pg_temp.settle(v_loan, '{RETURNED,NULL}', 6, v_sm_staff);
   PERFORM pg_temp.lend(v_prim, 'Lucía Quispe', v_sm_staff, 1, 3);
+  PERFORM pg_temp.lend(v_prim, 'Camila Torres', v_sm_staff, 1, 2);
   PERFORM pg_temp.lend(v_prim, 'Valentina Rojas', v_sm_staff, 2, 1);
   PERFORM pg_temp.lend(v_prim, 'Carmen Salazar', v_sm_lib, 2, 0);
 
-  -- Biblioteca Secundaria: Joaquín returned everything before leaving, Sebastián is overdue
+  -- Biblioteca Secundaria: Joaquín returned everything before leaving, Sebastián is overdue and
+  -- Carmen, who teaches in Primaria, returned a copy late here
   v_loan := pg_temp.lend(v_sec, 'Isabella Castillo', v_sm_staff, 1, 70);
   PERFORM pg_temp.settle(v_loan, '{RETURNED}', 60, v_sm_staff);
   v_loan := pg_temp.lend(v_sec, 'Joaquín Vargas', v_sm_staff, 2, 65);
   PERFORM pg_temp.settle(v_loan, '{RETURNED,RETURNED}', 60, v_sm_staff);
   v_loan := pg_temp.lend(v_sec, 'Jorge Paredes', v_sm_lib, 2, 35);
   PERFORM pg_temp.settle(v_loan, '{RETURNED,RETURNED_DAMAGED}', 28, v_sm_staff);
+  v_loan := pg_temp.lend(v_sec, 'Carmen Salazar', v_sm_lib, 1, 20);
+  PERFORM pg_temp.settle(v_loan, '{RETURNED}', 8, v_sm_staff);
   PERFORM pg_temp.lend(v_sec, 'Sebastián Mendoza', v_sm_staff, 1, 15);
   PERFORM pg_temp.lend(v_sec, 'Camila Torres', v_sm_staff, 2, 4);
   PERFORM pg_temp.lend(v_sec, 'Jorge Paredes', v_sm_lib, 1, 2);
@@ -242,6 +248,32 @@ BEGIN
   PERFORM pg_temp.settle(v_loan, '{RETURNED,NULL}', 1, v_sr_staff);
   PERFORM pg_temp.lend(v_cen, 'Sofía Ramírez', v_sr_staff, 1, 2);
   PERFORM pg_temp.lend(v_cen, 'Elena Cáceres', v_sr_lib, 2, 1);
+
+  -- Incidents weigh on the reputation: Renata tore up the copy she discarded, a serious one that
+  -- puts her at risk; Mateo's happened in Primaria and Isabella's was recorded for the whole school
+  INSERT INTO visitor_incident_type (institution_id, name, weight, serious)
+  SELECT i.id, t.name, t.weight, t.serious
+  FROM (VALUES (v_inst1), (v_inst2)) AS i (id)
+  CROSS JOIN (VALUES ('Mal comportamiento en sala', 1, FALSE),
+                     ('Daño intencional al material', 3, TRUE)) AS t (name, weight, serious);
+
+  INSERT INTO visitor_incident (institution_id, visitor_id, type_id, loan_line_id, library_id,
+                                recorded_by_id, notes, created_at)
+  SELECT v.institution_id, v.id, t.id, l.line_id, coalesce(l.library_id, x.library_id), x.by_id,
+         x.notes, now() - make_interval(days => x.days_ago)
+  FROM (VALUES ('Renata Chávez', 'Daño intencional al material', 'DISCARDED', NULL::BIGINT,
+                v_sr_lib, 'Arrancó varias páginas', 2),
+               ('Mateo Huamán', 'Mal comportamiento en sala', NULL, v_prim, v_sm_lib, NULL, 10),
+               ('Isabella Castillo', 'Mal comportamiento en sala', NULL, NULL, v_sm_lib,
+                'Reportado por la dirección', 6)
+  ) AS x (visitor, type, outcome, library_id, by_id, notes, days_ago)
+  JOIN visitor v ON v.institution_id IN (v_inst1, v_inst2) AND v.name = x.visitor
+  JOIN visitor_incident_type t ON t.institution_id = v.institution_id AND t.name = x.type
+  LEFT JOIN LATERAL (SELECT ll.id, m.library_id
+                     FROM loan_movement_line ll
+                     JOIN loan_movement m ON m.id = ll.loan_movement_id
+                     WHERE m.loaned_to_id = v.id AND ll.outcome = x.outcome
+                     LIMIT 1) AS l (line_id, library_id) ON TRUE;
 
   -- Damaged on the shelves, waiting for a librarian to repair or discard them, and one already
   -- repaired. Only copies never lent, so no loan happened while they were damaged.
@@ -287,8 +319,9 @@ BEGIN
   WHERE id = v_book;
   PERFORM pg_temp.follow(v_book, 'SUBCATEGORY', 'AVE', v_owner, 3);
 
-  RAISE NOTICE 'Seeded % visitors, % loans (% copies out, % overdue), % damaged copies and % outdated labels',
+  RAISE NOTICE 'Seeded % visitors, % incidents, % loans (% copies out, % overdue), % damaged copies and % outdated labels',
     (SELECT count(*) FROM visitor WHERE institution_id IN (v_inst1, v_inst2)),
+    (SELECT count(*) FROM visitor_incident WHERE institution_id IN (v_inst1, v_inst2)),
     (SELECT count(*) FROM loan_movement WHERE library_id IN (v_prim, v_sec, v_cen)),
     (SELECT count(*) FROM loan_movement_line ll JOIN loan_movement m ON m.id = ll.loan_movement_id
      WHERE m.library_id IN (v_prim, v_sec, v_cen) AND ll.resolved_at IS NULL),
