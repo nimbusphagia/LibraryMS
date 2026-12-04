@@ -1,5 +1,7 @@
 package com.nimbusphagia.library.loan.internal.controller;
 
+import com.nimbusphagia.library.loan.internal.dto.visitor.VisitorCountResponse;
+import com.nimbusphagia.library.loan.internal.dto.visitor.VisitorDetailResponse;
 import com.nimbusphagia.library.loan.internal.dto.visitor.VisitorFilter;
 import com.nimbusphagia.library.loan.internal.dto.visitor.VisitorRequest;
 import com.nimbusphagia.library.loan.internal.dto.visitor.VisitorResponse;
@@ -36,8 +38,14 @@ class VisitorController {
     return visitorService.findAll(institutionId, filter, pageable);
   }
 
+  // The whole filtered list, not just a page of it
+  @GetMapping("/summary")
+  VisitorCountResponse summarize(@PathVariable Long institutionId, VisitorFilter filter) {
+    return visitorService.summarize(institutionId, filter);
+  }
+
   @GetMapping("/{id}")
-  VisitorResponse findOne(@PathVariable Long institutionId, @PathVariable Long id) {
+  VisitorDetailResponse findOne(@PathVariable Long institutionId, @PathVariable Long id) {
     return visitorService.findOne(institutionId, id);
   }
 

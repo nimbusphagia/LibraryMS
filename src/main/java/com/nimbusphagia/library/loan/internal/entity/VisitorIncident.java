@@ -1,6 +1,7 @@
 package com.nimbusphagia.library.loan.internal.entity;
 
 import com.nimbusphagia.library.account.internal.entity.Account;
+import com.nimbusphagia.library.inventory.internal.entity.Library;
 import com.nimbusphagia.library.shared.model.ReadOnlyEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -34,6 +35,10 @@ public class VisitorIncident extends ReadOnlyEntity {
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "loan_line_id", updatable = false)
   private LoanMovementLine loanLine;
+
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "library_id", updatable = false)
+  private Library library;
 
   @ManyToOne(fetch = FetchType.LAZY, optional = false)
   @JoinColumn(name = "recorded_by_id", nullable = false, updatable = false)

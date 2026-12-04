@@ -46,7 +46,8 @@ CREATE TABLE library (
     institution_id  BIGINT       NOT NULL REFERENCES institution (id),
     name            VARCHAR(255) NOT NULL,
     active          BOOLEAN      NOT NULL DEFAULT TRUE,
-    label_scheme_id BIGINT       NOT NULL REFERENCES label_scheme (id)
+    label_scheme_id BIGINT       NOT NULL REFERENCES label_scheme (id),
+    CONSTRAINT uq_library_institution_id UNIQUE (institution_id, id)
 );
 
 CREATE INDEX idx_library_label_scheme ON library (label_scheme_id);

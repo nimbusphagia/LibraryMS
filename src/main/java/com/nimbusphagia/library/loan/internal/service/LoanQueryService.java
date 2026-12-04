@@ -40,7 +40,7 @@ public class LoanQueryService {
   private final CatalogApi catalogApi;
   private final InventoryApi inventoryApi;
   private final OrganizationApi organizationApi;
-  private final ReputationService reputationService;
+  private final VisitorService visitorService;
   private final Clock clock;
 
   @Transactional(readOnly = true)
@@ -89,7 +89,7 @@ public class LoanQueryService {
         movement.getId(),
         libraryId,
         VisitorResponse.fromEntity(
-            movement.getLoanedTo(), reputationService.of(movement.getLoanedTo().getId())),
+            movement.getLoanedTo(), visitorService.reputationOf(movement.getLoanedTo().getId())),
         movement.getLoanedBy().getId(),
         movement.getLoanedBy().getFullName(),
         movement.getCreatedAt(),

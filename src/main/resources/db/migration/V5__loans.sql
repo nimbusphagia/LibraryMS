@@ -145,15 +145,107 @@ CREATE TABLE visitor_incident (
     visitor_id      BIGINT      NOT NULL,
     type_id         BIGINT      NOT NULL,
     loan_line_id    BIGINT      REFERENCES loan_movement_line (id),
+    -- The loan's library, or where it was recorded; NULL counts for the whole institution
+    library_id      BIGINT,
     recorded_by_id  BIGINT      NOT NULL REFERENCES account (id),
     notes           TEXT,
     CONSTRAINT fk_visitor_incident_visitor FOREIGN KEY (institution_id, visitor_id)
         REFERENCES visitor (institution_id, id),
     CONSTRAINT fk_visitor_incident_type FOREIGN KEY (institution_id, type_id)
-        REFERENCES visitor_incident_type (institution_id, id)
+        REFERENCES visitor_incident_type (institution_id, id),
+    CONSTRAINT fk_visitor_incident_library FOREIGN KEY (institution_id, library_id)
+        REFERENCES library (institution_id, id)
 );
 
 CREATE INDEX idx_visitor_incident_visitor_date ON visitor_incident (visitor_id, created_at DESC);
 CREATE INDEX idx_visitor_incident_type        ON visitor_incident (type_id);
 CREATE INDEX idx_visitor_incident_loan_line   ON visitor_incident (loan_line_id);
+CREATE INDEX idx_visitor_incident_library     ON visitor_incident (library_id);
 CREATE INDEX idx_visitor_incident_recorded_by ON visitor_incident (recorded_by_id);
+
+-- Reputation history of the last 12 months by visitor and library. Each loan line falls in one
+-- category; a recovered loss counts as late. Incidents without a library have a NULL library_id.
+-- A UNION ALL rather than a join so that filters on visitor or institution reach the base tables.
+CREATE VIEW visitor_history_by_library AS
+SELECT visitor_id,
+       institution_id,
+       library_id,
+       SUM(resolved)::bigint          AS resolved,
+       SUM(late)::bigint              AS late,
+       SUM(damaged)::bigint           AS damaged,
+       SUM(lost)::bigint              AS lost,
+       SUM(incident_points)::bigint   AS incident_points,
+       SUM(serious_incidents)::bigint AS serious_incidents
+FROM (
+    SELECT m.loaned_to_id AS visitor_id,
+           v.institution_id,
+           m.library_id,
+           1 AS resolved,
+           ((l.outcome = 'RETURNED' AND l.days_late > r.grace_days)
+             OR (l.outcome = 'LOST' AND rec.id IS NOT NULL))::int AS late,
+           (l.outcome IN ('RETURNED_DAMAGED', 'DISCARDED'))::int AS damaged,
+           (l.outcome = 'LOST' AND rec.id IS NULL)::int AS lost,
+           0 AS incident_points,
+           0 AS serious_incidents
+    FROM loan_movement_line l
+    JOIN loan_movement m ON m.id = l.loan_movement_id
+    JOIN visitor v ON v.id = m.loaned_to_id
+    JOIN visitor_role r ON r.id = v.role_id
+    LEFT JOIN stock_movement_line ex ON ex.loan_line_id = l.id
+    LEFT JOIN stock_movement_line rec ON rec.recovered_line_id = ex.id
+    WHERE l.resolved_at >= now() - interval '12 months'
+    UNION ALL
+    SELECT i.visitor_id, i.institution_id, i.library_id, 0, 0, 0, 0, t.weight, t.serious::int
+    FROM visitor_incident i
+    JOIN visitor_incident_type t ON t.id = i.type_id
+    WHERE i.created_at >= now() - interval '12 months'
+) h
+GROUP BY visitor_id, institution_id, library_id;
+
+-- Overdue once past the due date plus the role's grace days
+CREATE VIEW visitor_open_loans_by_library AS
+SELECT m.loaned_to_id AS visitor_id,
+       v.institution_id,
+       m.library_id,
+       COUNT(*) AS open,
+       COUNT(*) FILTER (WHERE m.expires_by < now() - r.grace_days * interval '24 hours') AS overdue
+FROM loan_movement_line l
+JOIN loan_movement m ON m.id = l.loan_movement_id
+JOIN visitor v ON v.id = m.loaned_to_id
+JOIN visitor_role r ON r.id = v.role_id
+WHERE l.resolved_at IS NULL
+GROUP BY m.loaned_to_id, v.institution_id, m.library_id;
+
+-- One row per visitor, across the institution's libraries. Same reputation rules as NativeLMS,
+-- except that discarded copies weigh as damaged and incidents add their type's weight, counting
+-- as serious like a loss when their type says so. Joining on the institution too lets a filter
+-- on it reach the aggregated views.
+CREATE VIEW visitor_stats AS
+SELECT v.id AS visitor_id,
+       v.institution_id,
+       (CASE
+            WHEN COALESCE(h.lost + h.serious_incidents, 0) >= 3
+              OR (COALESCE(h.lost + h.serious_incidents, 0) >= 2
+                  AND (h.late + h.damaged * 2 + h.lost * 4 + h.incident_points)::numeric
+                      / NULLIF(h.resolved, 0) >= 1.5) THEN 'AT_RISK'
+            WHEN COALESCE(h.resolved, 0) < 3 THEN 'NEW'
+            WHEN (h.late + h.damaged * 2 + h.lost * 4 + h.incident_points)::numeric
+                 / h.resolved >= 0.5 THEN 'REGULAR'
+            ELSE 'RELIABLE'
+        END)::varchar(50) AS reputation,
+       COALESCE(h.incident_points, 0)::bigint AS incident_points,
+       COALESCE(o.overdue, 0)::bigint AS overdue_loans
+FROM visitor v
+LEFT JOIN (
+    SELECT visitor_id, institution_id,
+           SUM(resolved) AS resolved, SUM(late) AS late, SUM(damaged) AS damaged,
+           SUM(lost) AS lost, SUM(incident_points) AS incident_points,
+           SUM(serious_incidents) AS serious_incidents
+    FROM visitor_history_by_library
+    GROUP BY visitor_id, institution_id
+) h ON h.visitor_id = v.id AND h.institution_id = v.institution_id
+LEFT JOIN (
+    SELECT visitor_id, institution_id, SUM(overdue) AS overdue
+    FROM visitor_open_loans_by_library
+    GROUP BY visitor_id, institution_id
+) o ON o.visitor_id = v.id AND o.institution_id = v.institution_id;

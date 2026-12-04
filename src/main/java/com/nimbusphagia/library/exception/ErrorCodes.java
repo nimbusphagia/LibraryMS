@@ -18,6 +18,7 @@ public final class ErrorCodes {
   public static final String REQUIRES_OWNER = "REQUIRES_OWNER";
 
   public static final String OVERDUE_LOANS = "OVERDUE_LOANS";
+  public static final String LOAN_LIMIT_EXCEEDED = "LOAN_LIMIT_EXCEEDED";
   public static final String VISITOR_HAS_OPEN_LOANS = "VISITOR_HAS_OPEN_LOANS";
 
   public static final String LABEL_DATA_LOCKED = "LABEL_DATA_LOCKED";

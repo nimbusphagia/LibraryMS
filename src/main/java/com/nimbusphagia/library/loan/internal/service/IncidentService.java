@@ -1,8 +1,10 @@
 package com.nimbusphagia.library.loan.internal.service;
 
 import com.nimbusphagia.library.account.internal.entity.Account;
+import com.nimbusphagia.library.exception.custom.BadRequestException;
 import com.nimbusphagia.library.exception.custom.ConflictException;
 import com.nimbusphagia.library.exception.custom.ResourceNotFoundException;
+import com.nimbusphagia.library.inventory.internal.entity.Library;
 import com.nimbusphagia.library.loan.internal.dto.incident.IncidentRequest;
 import com.nimbusphagia.library.loan.internal.dto.incident.IncidentResponse;
 import com.nimbusphagia.library.loan.internal.dto.incident.IncidentTypeRequest;
@@ -17,6 +19,7 @@ import com.nimbusphagia.library.loan.internal.repository.VisitorIncidentTypeRepo
 import com.nimbusphagia.library.loan.internal.repository.VisitorRepository;
 import jakarta.persistence.EntityManager;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -80,6 +83,11 @@ public class IncidentService {
                 .filter(l -> l.getMovement().getLoanedTo().getId().equals(visitorId))
                 .orElseThrow(
                     () -> new ResourceNotFoundException("Loan line not found for this visitor"));
+    Library library =
+        line != null ? line.getMovement().getLibrary() : findLibrary(institutionId, request);
+    if (request.libraryId() != null && !library.getId().equals(request.libraryId())) {
+      throw new BadRequestException("The loan line belongs to another library");
+    }
 
     VisitorIncident incident =
         incidentRepository.save(
@@ -88,6 +96,7 @@ public class IncidentService {
                 .visitor(visitor)
                 .type(type)
                 .loanLine(line)
+                .library(library)
                 .recordedBy(entityManager.find(Account.class, actorId))
                 .notes(request.notes())
                 .build());
@@ -114,5 +123,12 @@ public class IncidentService {
     return visitorRepository
         .findByIdAndInstitutionId(id, institutionId)
         .orElseThrow(() -> new ResourceNotFoundException("Visitor not found"));
+  }
+
+  private Library findLibrary(Long institutionId, IncidentRequest request) {
+    if (request.libraryId() == null) return null;
+    return Optional.ofNullable(entityManager.find(Library.class, request.libraryId()))
+        .filter(l -> l.getInstitutionId().equals(institutionId))
+        .orElseThrow(() -> new ResourceNotFoundException("Library not found"));
   }
 }

@@ -133,8 +133,9 @@ imprimen en PDF, en hojas A4 de 24 tejuelos, y luego se marcan como colocadas.
 
 Las reglas se configuran por rol de lector: días de préstamo, cantidad máxima
 de ejemplares a la vez, cantidad de préstamos vencidos que bloquea nuevos
-préstamos y días de gracia antes de contar un retraso. Un rol también puede
-exigir que el lector tenga un grado escolar.
+préstamos y días de gracia antes de contar un retraso. El máximo y el bloqueo
+cuentan los préstamos de todas las bibliotecas de la institución. Un rol también
+puede exigir que el lector tenga un grado escolar.
 
 Cada ejemplar de un préstamo se resuelve por separado como devuelto, devuelto
 dañado, perdido o descartado. Una pérdida o un descarte generan la salida de
@@ -143,8 +144,9 @@ desactivar.
 
 ### Reputación de lectores
 
-A partir de los últimos 12 meses de préstamos, el sistema clasifica a cada
-lector como nuevo, confiable, regular o en riesgo. Un retraso suma un punto, un
+A partir de los últimos 12 meses de préstamos en cualquier biblioteca de la
+institución, el sistema clasifica a cada lector como nuevo, confiable, regular
+o en riesgo. Un retraso suma un punto, un
 daño o un descarte dos y una pérdida cuatro, y el puntaje se divide por la
 cantidad de préstamos resueltos, así que un retraso pesa más para quien pidió
 dos libros que para quien pidió cuarenta.

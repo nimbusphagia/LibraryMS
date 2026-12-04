@@ -4,6 +4,10 @@ import com.nimbusphagia.library.exception.ErrorCodes;
 import com.nimbusphagia.library.exception.custom.BadRequestException;
 import com.nimbusphagia.library.exception.custom.ConflictException;
 import com.nimbusphagia.library.exception.custom.ResourceNotFoundException;
+import com.nimbusphagia.library.loan.internal.dto.visitor.OpenLoansResponse;
+import com.nimbusphagia.library.loan.internal.dto.visitor.ReputationHistoryResponse;
+import com.nimbusphagia.library.loan.internal.dto.visitor.VisitorCountResponse;
+import com.nimbusphagia.library.loan.internal.dto.visitor.VisitorDetailResponse;
 import com.nimbusphagia.library.loan.internal.dto.visitor.VisitorFilter;
 import com.nimbusphagia.library.loan.internal.dto.visitor.VisitorRequest;
 import com.nimbusphagia.library.loan.internal.dto.visitor.VisitorResponse;
@@ -11,14 +15,20 @@ import com.nimbusphagia.library.loan.internal.entity.Reputation;
 import com.nimbusphagia.library.loan.internal.entity.SchoolGrade;
 import com.nimbusphagia.library.loan.internal.entity.Visitor;
 import com.nimbusphagia.library.loan.internal.entity.VisitorRole;
+import com.nimbusphagia.library.loan.internal.entity.VisitorStats;
 import com.nimbusphagia.library.loan.internal.repository.LoanMovementLineRepository;
 import com.nimbusphagia.library.loan.internal.repository.SchoolGradeRepository;
 import com.nimbusphagia.library.loan.internal.repository.VisitorRepository;
 import com.nimbusphagia.library.loan.internal.repository.VisitorRoleRepository;
 import com.nimbusphagia.library.loan.internal.repository.VisitorSpecifications;
+import com.nimbusphagia.library.loan.internal.repository.VisitorStatsRepository;
 import com.nimbusphagia.library.organization.AccessGuard;
+import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.data.jpa.domain.Specification;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -32,7 +42,7 @@ public class VisitorService {
   private final VisitorRoleRepository roleRepository;
   private final SchoolGradeRepository gradeRepository;
   private final LoanMovementLineRepository lineRepository;
-  private final ReputationService reputationService;
+  private final VisitorStatsRepository statsRepository;
   private final AccessGuard accessGuard;
 
   @Transactional
@@ -72,14 +82,48 @@ public class VisitorService {
     Page<Visitor> page =
         visitorRepository.findAll(VisitorSpecifications.from(institutionId, filter), pageable);
     Map<Long, Reputation> reputations =
-        reputationService.of(page.getContent().stream().map(Visitor::getId).toList());
-    return page.map(
-        v -> VisitorResponse.fromEntity(v, reputations.get(v.getId())));
+        statsRepository
+            .findByInstitutionIdAndVisitorIdIn(
+                institutionId, page.getContent().stream().map(Visitor::getId).toList())
+            .stream()
+            .collect(Collectors.toMap(VisitorStats::getVisitorId, VisitorStats::getReputation));
+    return page.map(v -> VisitorResponse.fromEntity(v, reputations.get(v.getId())));
   }
 
   @Transactional(readOnly = true)
-  public VisitorResponse findOne(Long institutionId, Long id) {
-    return toResponse(find(institutionId, id));
+  public VisitorCountResponse summarize(Long institutionId, VisitorFilter filter) {
+    Specification<Visitor> matching = VisitorSpecifications.from(institutionId, filter);
+    Map<Reputation, Long> byReputation = new EnumMap<>(Reputation.class);
+    for (Reputation reputation : Reputation.values()) {
+      byReputation.put(
+          reputation,
+          visitorRepository.count(
+              matching.and(
+                  VisitorSpecifications.stats(institutionId, Set.of(reputation), null, null))));
+    }
+    return new VisitorCountResponse(
+        visitorRepository.count(matching),
+        byReputation,
+        visitorRepository.count(
+            matching.and(VisitorSpecifications.stats(institutionId, Set.of(), true, null))),
+        visitorRepository.count(
+            matching.and(VisitorSpecifications.stats(institutionId, Set.of(), null, true))));
+  }
+
+  @Transactional(readOnly = true)
+  public VisitorDetailResponse findOne(Long institutionId, Long id) {
+    Visitor visitor = find(institutionId, id);
+    return VisitorDetailResponse.fromEntity(
+        visitor,
+        reputationOf(id),
+        statsRepository.findHistoryByLibrary(id).stream()
+            .map(ReputationHistoryResponse::of)
+            .toList(),
+        statsRepository.findOpenLoansByLibrary(id).stream().map(OpenLoansResponse::of).toList());
+  }
+
+  public Reputation reputationOf(Long visitorId) {
+    return statsRepository.findById(visitorId).orElseThrow().getReputation();
   }
 
   @Transactional
@@ -104,7 +148,7 @@ public class VisitorService {
 
   // Helpers
   private VisitorResponse toResponse(Visitor visitor) {
-    return VisitorResponse.fromEntity(visitor, reputationService.of(visitor.getId()));
+    return VisitorResponse.fromEntity(visitor, reputationOf(visitor.getId()));
   }
 
   private Visitor find(Long institutionId, Long id) {
