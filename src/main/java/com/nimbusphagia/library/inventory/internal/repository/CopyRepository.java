@@ -3,6 +3,7 @@ package com.nimbusphagia.library.inventory.internal.repository;
 import com.nimbusphagia.library.inventory.internal.entity.Copy;
 import com.nimbusphagia.library.inventory.internal.entity.CopyStatus;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -94,21 +95,23 @@ public interface CopyRepository extends JpaRepository<Copy, Long>, JpaSpecificat
   List<Copy> findByLibraryIdAndBookIdAndStatusIn(
       Long libraryId, Long bookId, Set<CopyStatus> statuses);
 
+  List<Copy> findByBookIdInAndStatusIn(Collection<Long> bookIds, Set<CopyStatus> statuses);
+
   boolean existsByLibraryIdAndPlacedTextIgnoreCaseAndStatusIn(
       Long libraryId, String placedText, Set<CopyStatus> statuses);
 
-  // A copy of another book on the shelves shows the text
+  // A copy of another book on the shelves shows one of the texts, given in lower case
   @Query(
       """
       SELECT COUNT(c) > 0 FROM Copy c
       WHERE c.library.id = :libraryId
-        AND LOWER(c.placedText) = LOWER(:text)
+        AND LOWER(c.placedText) IN :texts
         AND c.status IN :statuses
         AND c.book.id <> :bookId
       """)
   boolean isPlacedOnOtherBook(
       @Param("libraryId") Long libraryId,
-      @Param("text") String text,
+      @Param("texts") Collection<String> texts,
       @Param("bookId") Long bookId,
       @Param("statuses") Set<CopyStatus> statuses);
 

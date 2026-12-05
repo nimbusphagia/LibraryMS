@@ -21,6 +21,10 @@ public interface BookLabelRepository extends JpaRepository<BookLabel, Long> {
   List<BookLabel> findByLibraryIdAndBookIdIn(Long libraryId, Collection<Long> bookIds);
 
   @EntityGraph(attributePaths = {"library", "book", "scheme"})
+  List<BookLabel> findByLibraryIdInAndBookIdIn(
+      Collection<Long> libraryIds, Collection<Long> bookIds);
+
+  @EntityGraph(attributePaths = {"library", "book", "scheme"})
   List<BookLabel> findByLibraryId(Long libraryId);
 
   @EntityGraph(attributePaths = {"library", "book", "scheme"})

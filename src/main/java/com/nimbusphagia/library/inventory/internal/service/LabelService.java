@@ -52,6 +52,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -246,8 +247,9 @@ public class LabelService {
         && !pattern.isOutdated()) {
       throw new BadRequestException("The new label is the same as the current one");
     }
-    requireFree(pattern, scheme, parts, options, numbers(pattern));
-    change(pattern, scheme, parts, actorId, request.changeReason());
+    List<Copy> copies = activeCopies(pattern);
+    requireFree(pattern, scheme, parts, options, numbers(copies));
+    change(pattern, copies, scheme, parts, actorId, request.changeReason());
     return BookLabelResponse.fromEntity(pattern);
   }
 
@@ -267,8 +269,9 @@ public class LabelService {
     Recomposition r = recomposition(pattern, options);
     Map<LabelPart, LabelValue> parts =
         resolve(r.scheme().getLayout(), options, requested, r.parts());
-    requireFree(pattern, r.scheme(), parts, options, numbers(pattern));
-    change(pattern, r.scheme(), parts, actorId, REFRESHED_REASON);
+    List<Copy> copies = activeCopies(pattern);
+    requireFree(pattern, r.scheme(), parts, options, numbers(copies));
+    change(pattern, copies, r.scheme(), parts, actorId, REFRESHED_REASON);
     return BookLabelResponse.fromEntity(pattern);
   }
 
@@ -297,9 +300,21 @@ public class LabelService {
     catalogApi
         .getBookLabelData(bookIds)
         .forEach((id, book) -> options.put(id, deriver.derive(book)));
+    Map<PatternKey, List<Copy>> copies =
+        copyRepository.findByBookIdInAndStatusIn(bookIds, CopyStatus.numberHolding()).stream()
+            .collect(
+                Collectors.groupingBy(
+                    c -> new PatternKey(c.getLibrary().getId(), c.getBook().getId())));
     LabelImpact impact = LabelImpact.NONE;
     for (BookLabel pattern : patterns) {
-      impact = impact.plus(recompose(pattern, options.get(pattern.getBook().getId()), actorId));
+      PatternKey key = new PatternKey(pattern.getLibrary().getId(), pattern.getBook().getId());
+      impact =
+          impact.plus(
+              recompose(
+                  pattern,
+                  options.get(key.bookId()),
+                  copies.getOrDefault(key, List.of()),
+                  actorId));
     }
     return impact;
   }
@@ -307,7 +322,7 @@ public class LabelService {
   // A pattern that cannot take its recomposition keeps its parts, so its copies stay coherent,
   // and is marked outdated until a refresh or a librarian settles it
   private LabelImpact recompose(
-      BookLabel pattern, Map<LabelPart, Options> options, Long actorId) {
+      BookLabel pattern, Map<LabelPart, Options> options, List<Copy> copies, Long actorId) {
     Recomposition r = recomposition(pattern, options);
     if (r.parts().equals(pattern.getParts())
         && r.scheme().equals(pattern.getScheme())
@@ -323,7 +338,7 @@ public class LabelService {
     Long libraryId = pattern.getLibrary().getId();
     Long bookId = pattern.getBook().getId();
     if (!r.missing().isEmpty()
-        || clashes(libraryId, bookId, r.scheme().getLayout(), r.parts(), numbers(pattern))) {
+        || clashes(libraryId, bookId, r.scheme().getLayout(), r.parts(), numbers(copies))) {
       if (pattern.isOutdated()) {
         return LabelImpact.NONE;
       }
@@ -331,7 +346,7 @@ public class LabelService {
       bookLabelRepository.saveAndFlush(pattern);
       return new LabelImpact(0, 0, 1);
     }
-    return change(pattern, r.scheme(), r.parts(), actorId, AUTO_REASON);
+    return change(pattern, copies, r.scheme(), r.parts(), actorId, AUTO_REASON);
   }
 
   /**
@@ -358,15 +373,16 @@ public class LabelService {
     return new Recomposition(scheme, parts, missing);
   }
 
-  // The pattern takes the parts, already checked to be free
+  // The pattern takes the parts, already checked to be free; copies are its active ones
   private LabelImpact change(
       BookLabel pattern,
+      List<Copy> copies,
       LabelScheme scheme,
       Map<LabelPart, LabelValue> parts,
       Long actorId,
       String reason) {
     List<Copy> labelled =
-        activeCopies(pattern).stream()
+        copies.stream()
             .filter(c -> pattern.textFor(c.getIteration()).equals(c.getPlacedText()))
             .toList();
     setParts(pattern, scheme, parts);
@@ -387,9 +403,11 @@ public class LabelService {
   // Transaction only
   public Map<Long, CopyLabelResponse> labelsOf(Collection<Copy> copies) {
     if (copies.isEmpty()) return Map.of();
+    Set<Long> libraryIds =
+        copies.stream().map(c -> c.getLibrary().getId()).collect(Collectors.toSet());
     Set<Long> bookIds = copies.stream().map(c -> c.getBook().getId()).collect(Collectors.toSet());
     Map<PatternKey, BookLabel> patterns =
-        bookLabelRepository.findByBookIdIn(bookIds).stream()
+        bookLabelRepository.findByLibraryIdInAndBookIdIn(libraryIds, bookIds).stream()
             .collect(
                 Collectors.toMap(
                     p -> new PatternKey(p.getLibrary().getId(), p.getBook().getId()), p -> p));
@@ -626,13 +644,17 @@ public class LabelService {
       LabelLayout layout,
       Map<LabelPart, LabelValue> parts,
       List<Integer> copyNumbers) {
-    return bookLabelRepository.existsByLibraryIdAndCodeIgnoreCaseAndBookIdNot(
-            libraryId, compose(layout, parts, null), bookId)
-        || copyNumbers.stream()
-            .anyMatch(
-                n ->
-                    copyRepository.isPlacedOnOtherBook(
-                        libraryId, compose(layout, parts, n), bookId, CopyStatus.numberHolding()));
+    if (bookLabelRepository.existsByLibraryIdAndCodeIgnoreCaseAndBookIdNot(
+        libraryId, compose(layout, parts, null), bookId)) {
+      return true;
+    }
+    List<String> texts =
+        copyNumbers.stream()
+            .map(n -> compose(layout, parts, n).toLowerCase(Locale.ROOT))
+            .toList();
+    return !texts.isEmpty()
+        && copyRepository.isPlacedOnOtherBook(
+            libraryId, texts, bookId, CopyStatus.numberHolding());
   }
 
   private void requireFree(
@@ -659,8 +681,8 @@ public class LabelService {
         Map.of("alternatives", alternatives));
   }
 
-  private List<Integer> numbers(BookLabel pattern) {
-    return activeCopies(pattern).stream().map(Copy::getIteration).toList();
+  private static List<Integer> numbers(List<Copy> copies) {
+    return copies.stream().map(Copy::getIteration).toList();
   }
 
   private List<Copy> activeCopies(BookLabel pattern) {
