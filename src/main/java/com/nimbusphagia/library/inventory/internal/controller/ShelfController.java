@@ -1,5 +1,7 @@
 package com.nimbusphagia.library.inventory.internal.controller;
 
+import com.nimbusphagia.library.inventory.internal.dto.copy.CopyResponse;
+import com.nimbusphagia.library.inventory.internal.dto.shelf.ShelfCopyFilter;
 import com.nimbusphagia.library.inventory.internal.dto.shelf.ShelfRequest;
 import com.nimbusphagia.library.inventory.internal.dto.shelf.ShelfResponse;
 import com.nimbusphagia.library.inventory.internal.service.ShelfService;
@@ -8,6 +10,9 @@ import com.nimbusphagia.library.shared.security.StaffOnly;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,6 +40,15 @@ class ShelfController {
   @GetMapping("/{shelfId}")
   ShelfResponse findOne(@PathVariable Long libraryId, @PathVariable Long shelfId) {
     return shelfService.findOne(libraryId, shelfId);
+  }
+
+  @GetMapping("/{shelfId}/copies")
+  Page<CopyResponse> findCopies(
+      @PathVariable Long libraryId,
+      @PathVariable Long shelfId,
+      ShelfCopyFilter filter,
+      @PageableDefault(size = 20) Pageable pageable) {
+    return shelfService.findCopies(libraryId, shelfId, filter, pageable);
   }
 
   @PostMapping

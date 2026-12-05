@@ -15,6 +15,7 @@ import jakarta.persistence.criteria.Subquery;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.jpa.domain.Specification;
@@ -50,12 +51,7 @@ class StockedBooksImpl implements StockedBooks {
     List<Copy> copies =
         copyRepository.findInInstitution(
             institutionId, libraryId, bookIds, CopyStatus.numberHolding());
-    Map<Long, CopyLabelResponse> labels = labelService.labelsOf(copies);
-    return copies.stream()
-        .collect(
-            Collectors.groupingBy(
-                c -> c.getBook().getId(),
-                Collectors.collectingAndThen(Collectors.toList(), ofBook -> count(ofBook, labels))));
+    return countBy(copies, labelService.labelsOf(copies), c -> c.getBook().getId());
   }
 
   @Override
@@ -67,7 +63,16 @@ class StockedBooksImpl implements StockedBooks {
     return new StockSummary(books, count(copies, labelService.labelsOf(copies)));
   }
 
-  private static CopyCount count(List<Copy> copies, Map<Long, CopyLabelResponse> labels) {
+  // Shelves count with these same rules, so their figures match the catalog's
+  static <K> Map<K, CopyCount> countBy(
+      List<Copy> copies, Map<Long, CopyLabelResponse> labels, Function<Copy, K> key) {
+    return copies.stream()
+        .collect(
+            Collectors.groupingBy(
+                key, Collectors.collectingAndThen(Collectors.toList(), of -> count(of, labels))));
+  }
+
+  static CopyCount count(List<Copy> copies, Map<Long, CopyLabelResponse> labels) {
     long lendable = 0, damaged = 0, outdated = 0;
     for (Copy c : copies) {
       if (c.getStatus() == CopyStatus.AVAILABLE) {
