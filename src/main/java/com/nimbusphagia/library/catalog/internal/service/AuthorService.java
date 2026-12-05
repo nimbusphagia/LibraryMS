@@ -1,10 +1,10 @@
 package com.nimbusphagia.library.catalog.internal.service;
 
-import static com.nimbusphagia.library.catalog.internal.repository.CatalogSpecifications.contains;
 import static com.nimbusphagia.library.catalog.internal.repository.CatalogSpecifications.fullName;
 import static com.nimbusphagia.library.catalog.internal.repository.CatalogSpecifications.idNot;
-import static com.nimbusphagia.library.catalog.internal.repository.CatalogSpecifications.pattern;
 import static com.nimbusphagia.library.catalog.internal.repository.CatalogSpecifications.textEquals;
+import static com.nimbusphagia.library.shared.persistence.TextSearch.contains;
+import static com.nimbusphagia.library.shared.persistence.TextSearch.pattern;
 
 import com.nimbusphagia.library.catalog.LabelPart;
 import com.nimbusphagia.library.catalog.internal.dto.CatalogScope;

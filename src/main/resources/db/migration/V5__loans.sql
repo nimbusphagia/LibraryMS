@@ -202,13 +202,15 @@ FROM (
 ) h
 GROUP BY visitor_id, institution_id, library_id;
 
--- Overdue once past the due date plus the role's grace days
+-- Overdue once past the due date, like the loan listing; blocking once the role's grace days
+-- have passed too, which is what stops new loans
 CREATE VIEW visitor_open_loans_by_library AS
 SELECT m.loaned_to_id AS visitor_id,
        v.institution_id,
        m.library_id,
        COUNT(*) AS open,
-       COUNT(*) FILTER (WHERE m.expires_by < now() - r.grace_days * interval '24 hours') AS overdue
+       COUNT(*) FILTER (WHERE m.expires_by < now()) AS overdue,
+       COUNT(*) FILTER (WHERE m.expires_by < now() - r.grace_days * interval '24 hours') AS blocking
 FROM loan_movement_line l
 JOIN loan_movement m ON m.id = l.loan_movement_id
 JOIN visitor v ON v.id = m.loaned_to_id

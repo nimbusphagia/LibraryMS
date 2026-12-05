@@ -110,8 +110,10 @@ public class AccountService {
     return AccountResponse.fromEntity(account);
   }
 
+  // Other sessions may belong to whoever learnt the old password
   @Transactional
-  public void changeOwnPassword(Long accountId, String currentPassword, String newPassword) {
+  public void changeOwnPassword(
+      Long accountId, String currentPassword, String newPassword, String currentSessionId) {
     Account account =
         accountRepository
             .findById(accountId)
@@ -124,6 +126,7 @@ public class AccountService {
     }
     account.setPasswordHash(passwordEncoder.encode(newPassword));
     account.setMustChangePassword(false);
+    sessionService.invalidateAllExcept(account.getUsername(), currentSessionId);
   }
 
   @Transactional

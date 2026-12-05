@@ -1,5 +1,8 @@
 package com.nimbusphagia.library.loan.internal.repository;
 
+import static com.nimbusphagia.library.shared.persistence.TextSearch.contains;
+import static com.nimbusphagia.library.shared.persistence.TextSearch.pattern;
+
 import com.nimbusphagia.library.loan.internal.dto.loan.LoanFilter;
 import com.nimbusphagia.library.loan.internal.entity.LoanMovement;
 import com.nimbusphagia.library.loan.internal.entity.LoanMovementLine;
@@ -25,8 +28,7 @@ public final class LoanSpecifications {
         predicates.add(cb.equal(root.get("loanedTo").get("id"), f.visitorId()));
       }
       if (f.visitorName() != null) {
-        String pattern = "%" + escapeLike(f.visitorName().toLowerCase()) + "%";
-        predicates.add(cb.like(cb.lower(root.get("loanedTo").get("name")), pattern, '\\'));
+        predicates.add(contains(cb, root.get("loanedTo").get("name"), pattern(f.visitorName())));
       }
       if (f.createdFrom() != null) {
         predicates.add(
@@ -63,9 +65,5 @@ public final class LoanSpecifications {
       }
       return cb.and(predicates.toArray(Predicate[]::new));
     };
-  }
-
-  private static String escapeLike(String s) {
-    return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
   }
 }

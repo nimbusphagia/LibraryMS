@@ -43,6 +43,12 @@ class CatalogScopeFlowTest extends IntegrationTestBase {
     return ((Number) JsonPath.read(body, "$.id")).longValue();
   }
 
+  private long copyOf(ResultActions entry) throws Exception {
+    String body =
+        entry.andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+    return ((Number) JsonPath.read(body, "$.copies[0].copyId")).longValue();
+  }
+
   private String own(String path) {
     return "/api/institutions/" + institutionId + path;
   }
@@ -108,34 +114,40 @@ class CatalogScopeFlowTest extends IntegrationTestBase {
   }
 
   @Test
-  void labelDataOfAnExclusiveBookLocksOncePlaced() throws Exception {
+  void labelDataOfAnExclusiveBookLocksOnlyOncePlacedAndOnlyWhereDerived() throws Exception {
     long library = created(doPost(own("/libraries"), as("admin"), "{\"name\":\"Main\"}"));
     long category =
         created(doPost(own("/categories"), as("staff"), "{\"name\":\"Cuentos\",\"code\":\"CU\"}"));
-    long book =
-        created(
-            doPost(
-                own("/books"),
-                as("staff"),
-                "{\"title\":\"Cuentos\",\"categoryId\":%d}".formatted(category)));
+    String titled = "{\"title\":\"%s\",\"categoryId\":" + category + "}";
+    long book = created(doPost(own("/books"), as("staff"), titled.formatted("Cuentos")));
+    long manual = created(doPost(own("/books"), as("staff"), titled.formatted("Quijote")));
     long foreignBook =
         created(doPost(other("/books"), as("other-librarian"), "{\"title\":\"Ajeno\"}"));
 
     String entry =
         """
-        {"reason":"PURCHASE","items":[{"bookId":%d,"quantity":1,
-         "labelParts":{}}]}""";
+        {"reason":"PURCHASE","items":[{"bookId":%d,"quantity":1%s}]}""";
     String entries = "/api/libraries/" + library + "/stock-entries";
-    doPost(entries, as("staff"), entry.formatted(foreignBook)).andExpect(status().isNotFound());
-    String created =
-        doPost(entries, as("staff"), entry.formatted(book))
-            .andExpect(status().isCreated())
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-    Number copy = JsonPath.read(created, "$.copies[0].copyId");
-    // Only labels stuck on copies lock the data they derive from
-    placeLabel(library, copy.longValue());
+    doPost(entries, as("staff"), entry.formatted(foreignBook, ",\"labelParts\":{}"))
+        .andExpect(status().isNotFound());
+    long copy =
+        copyOf(doPost(entries, as("staff"), entry.formatted(book, ",\"labelParts\":{}")));
+    long manualCopy = copyOf(doPost(entries, as("staff"), entry.formatted(manual, "")));
+    doPost(
+            "/api/libraries/" + library + "/books/" + manual + "/label",
+            as("librarian"),
+            "{\"parts\":{\"TITLE\":\"CER\"}}")
+        .andExpect(status().isCreated());
+
+    // Nothing stuck yet, so nothing is locked
+    doPut(own("/categories/" + category), as("staff"), "{\"name\":\"Cuentos\",\"code\":\"CX\"}")
+        .andExpect(status().isOk());
+    placeLabel(library, copy);
+    placeLabel(library, manualCopy);
+
+    // Its title is MANUAL on the label, so it can change
+    doPut(own("/books/" + manual), as("librarian"), titled.formatted("Don Quijote"))
+        .andExpect(status().isOk());
 
     String retitled = "{\"title\":\"Otro titulo\",\"categoryId\":%d}".formatted(category);
     doPut(own("/books/" + book), as("librarian"), retitled)
@@ -150,7 +162,7 @@ class CatalogScopeFlowTest extends IntegrationTestBase {
 
     doPut(own("/categories/" + category), as("staff"), "{\"name\":\"Cuentos\",\"code\":\"CC\"}")
         .andExpect(jsonPath("$.code").value("LABEL_DATA_LOCKED"));
-    doPut(own("/categories/" + category), as("staff"), "{\"name\":\"Relatos\",\"code\":\"CU\"}")
+    doPut(own("/categories/" + category), as("staff"), "{\"name\":\"Relatos\",\"code\":\"CX\"}")
         .andExpect(status().isOk());
 
     doPut(own("/books/" + book), as("admin"), retitled).andExpect(status().isOk());

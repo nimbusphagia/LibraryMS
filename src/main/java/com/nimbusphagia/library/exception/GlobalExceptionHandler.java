@@ -10,6 +10,7 @@ import java.lang.reflect.AnnotatedElement;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
@@ -38,6 +39,16 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
+  private static final Map<String, String> CONSTRAINT_MESSAGES =
+      Map.of(
+          "uq_book_label_library_code_lower",
+          "Another book of this library already has this label",
+          "uq_copy_library_placed_text_lower",
+          "Another copy of this library already shows this label",
+          "uq_book_label_library_book",
+          "The book's label was created meanwhile; please retry",
+          "uq_copy_library_book_iteration",
+          "Copy numbers changed while registering; please retry");
 
   @ExceptionHandler(ApiException.class)
   ResponseEntity<ProblemDetail> handleApiException(ApiException ex) {
@@ -46,9 +57,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     return response;
   }
 
+  // Concurrent writers that passed the services' checks meet the indexes
   @ExceptionHandler(DataIntegrityViolationException.class)
   ResponseEntity<ProblemDetail> handleDataIntegrity(DataIntegrityViolationException ex) {
-    return problem(HttpStatus.CONFLICT, ErrorCodes.CONFLICT, "Data integrity violation");
+    String message =
+        ex.getCause() instanceof ConstraintViolationException c && c.getConstraintName() != null
+            ? CONSTRAINT_MESSAGES.get(c.getConstraintName())
+            : null;
+    return problem(
+        HttpStatus.CONFLICT,
+        ErrorCodes.CONFLICT,
+        message != null ? message : "Data integrity violation");
   }
 
   @ExceptionHandler(OptimisticLockingFailureException.class)

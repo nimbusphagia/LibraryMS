@@ -44,7 +44,8 @@ public class VisitorCatalogService {
   @Transactional(readOnly = true)
   public List<VisitorRoleResponse> findRoles(Long institutionId) {
     return roleRepository
-        .findByOrganizationIdAndInstitutionIdOrderByIdAsc(organizationId(), institutionId)
+        .findByOrganizationIdAndInstitutionIdOrderByIdAsc(
+            accessGuard.organizationId(), institutionId)
         .stream()
         .map(VisitorRoleResponse::fromEntity)
         .toList();
@@ -52,7 +53,7 @@ public class VisitorCatalogService {
 
   @Transactional
   public VisitorRoleResponse createRole(Long institutionId, VisitorRoleRequest request) {
-    Long organizationId = organizationId();
+    Long organizationId = accessGuard.organizationId();
     if (roleRepository.existsByOrganizationIdAndInstitutionIdAndNameIgnoreCase(
         organizationId, institutionId, request.name())) {
       throw new ConflictException("Visitor role name already exists");
@@ -88,7 +89,7 @@ public class VisitorCatalogService {
   public List<SchoolGradeResponse> findGrades(Long institutionId) {
     return gradeRepository
         .findByOrganizationIdAndInstitutionIdOrderByLevelAscGradeAsc(
-            organizationId(), institutionId)
+            accessGuard.organizationId(), institutionId)
         .stream()
         .map(SchoolGradeResponse::fromEntity)
         .toList();
@@ -100,7 +101,7 @@ public class VisitorCatalogService {
       throw new BadRequestException(
           request.level() + " grades go from 1 to " + request.level().lastGrade());
     }
-    Long organizationId = organizationId();
+    Long organizationId = accessGuard.organizationId();
     if (gradeRepository.existsByOrganizationIdAndInstitutionIdAndLevelAndGrade(
         organizationId, institutionId, request.level(), request.grade())) {
       throw new ConflictException("School grade already exists");
@@ -117,10 +118,7 @@ public class VisitorCatalogService {
 
   @Transactional
   public void deleteGrade(Long institutionId, Long id) {
-    SchoolGrade grade =
-        gradeRepository
-            .findByIdAndOrganizationIdAndInstitutionId(id, organizationId(), institutionId)
-            .orElseThrow(() -> new ResourceNotFoundException("School grade not found"));
+    SchoolGrade grade = findGrade(institutionId, id);
     if (visitorRepository.existsByGradeId(id)) {
       throw new ConflictException("Visitors are in this grade, so it cannot be deleted");
     }
@@ -164,14 +162,15 @@ public class VisitorCatalogService {
             .toList());
   }
 
-  // Helpers
-  private Long organizationId() {
-    return accessGuard.current().getOrganizationId();
+  VisitorRole findRole(Long institutionId, Long id) {
+    return roleRepository
+        .findByIdAndOrganizationIdAndInstitutionId(id, accessGuard.organizationId(), institutionId)
+        .orElseThrow(() -> new ResourceNotFoundException("Visitor role not found"));
   }
 
-  private VisitorRole findRole(Long institutionId, Long id) {
-    return roleRepository
-        .findByIdAndOrganizationIdAndInstitutionId(id, organizationId(), institutionId)
-        .orElseThrow(() -> new ResourceNotFoundException("Visitor role not found"));
+  SchoolGrade findGrade(Long institutionId, Long id) {
+    return gradeRepository
+        .findByIdAndOrganizationIdAndInstitutionId(id, accessGuard.organizationId(), institutionId)
+        .orElseThrow(() -> new ResourceNotFoundException("School grade not found"));
   }
 }

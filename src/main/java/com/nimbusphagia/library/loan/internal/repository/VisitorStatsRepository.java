@@ -33,6 +33,8 @@ public interface VisitorStatsRepository extends JpaRepository<VisitorStats, Long
     long getOpen();
 
     long getOverdue();
+
+    long getBlocking();
   }
 
   // The institution keeps the view from aggregating every other institution's visitors
@@ -57,7 +59,8 @@ public interface VisitorStatsRepository extends JpaRepository<VisitorStats, Long
       nativeQuery = true,
       value =
           """
-          SELECT o.library_id AS libraryId, lib.name AS libraryName, o.open, o.overdue
+          SELECT o.library_id AS libraryId, lib.name AS libraryName, o.open, o.overdue,
+                 o.blocking
           FROM visitor_open_loans_by_library o
           JOIN library lib ON lib.id = o.library_id
           WHERE o.visitor_id = :visitorId

@@ -39,8 +39,7 @@ class AuthFlowTest extends IntegrationTestBase {
   void loginSucceedsAndSetsCookies() throws Exception {
     login("admin", PASSWORD)
         .andExpect(status().isOk())
-        // HttpOnly/SameSite no se verifican aqui: MockMvc no pasa por Tomcat y no refleja
-        // los atributos que la app real envia
+        // HttpOnly/SameSite aren't checked: MockMvc skips Tomcat, which sets them in the real app
         .andExpect(cookie().exists("SESSION"))
         .andExpect(jsonPath("$.username").value("admin"))
         .andExpect(jsonPath("$.role").value("ADMIN"))
@@ -57,6 +56,21 @@ class AuthFlowTest extends IntegrationTestBase {
   }
 
   @Test
+  void requestsWithoutASessionAre401() throws Exception {
+    String token = anonymousCsrfToken();
+
+    mockMvc.perform(get("/api/books")).andExpect(status().isUnauthorized());
+    mockMvc
+        .perform(
+            post("/api/authors")
+                .cookie(new Cookie("XSRF-TOKEN", token))
+                .header("X-XSRF-TOKEN", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"firstName\":\"Gabriel\"}"))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
   void loginWithoutCsrfIsForbidden() throws Exception {
     mockMvc
         .perform(
@@ -64,6 +78,34 @@ class AuthFlowTest extends IntegrationTestBase {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"username\":\"admin\",\"password\":\"" + PASSWORD + "\"}"))
         .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void changingThePasswordSignsOutTheOtherSessions() throws Exception {
+    Cookie session = login("admin", PASSWORD).andReturn().getResponse().getCookie("SESSION");
+    Cookie other = login("admin", PASSWORD).andReturn().getResponse().getCookie("SESSION");
+    // Login rotates the token; the next request issues the new one
+    String token =
+        mockMvc
+            .perform(get("/api/auth/me").cookie(session))
+            .andReturn()
+            .getResponse()
+            .getCookie("XSRF-TOKEN")
+            .getValue();
+
+    mockMvc
+        .perform(
+            post("/api/auth/password")
+                .cookie(session, new Cookie("XSRF-TOKEN", token))
+                .header("X-XSRF-TOKEN", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"currentPassword\":\"%s\",\"newPassword\":\"Another-pass-456\"}"
+                        .formatted(PASSWORD)))
+        .andExpect(status().isOk());
+
+    mockMvc.perform(get("/api/auth/me").cookie(session)).andExpect(status().isOk());
+    mockMvc.perform(get("/api/auth/me").cookie(other)).andExpect(status().isUnauthorized());
   }
 
   @Test

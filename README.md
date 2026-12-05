@@ -64,7 +64,8 @@ ejemplar, prestar uno dañado o modificar un tejuelo, el sistema rechaza la
 operación con un error que indica que debe hacerlo un bibliotecario.
 
 Las sesiones se guardan en la base de datos y quien entra con una contraseña
-asignada por otra cuenta debe cambiarla antes de seguir.
+asignada por otra cuenta debe cambiarla antes de seguir. Al cambiar la
+contraseña se cierran las demás sesiones abiertas de la cuenta.
 
 ### Catálogo compartido y exclusivo
 
@@ -133,7 +134,9 @@ imprimen en PDF, en hojas A4 de 24 tejuelos, y luego se marcan como colocadas.
 
 Las reglas se configuran por rol de lector: días de préstamo, cantidad máxima
 de ejemplares a la vez, cantidad de préstamos vencidos que bloquea nuevos
-préstamos y días de gracia antes de contar un retraso. El máximo y el bloqueo
+préstamos y días de gracia. Un préstamo está vencido en cuanto pasa su fecha de
+devolución; los días de gracia solo retrasan el bloqueo y el momento en que la
+devolución cuenta como retraso para la reputación. El máximo y el bloqueo
 cuentan los préstamos de todas las bibliotecas de la institución. Un rol también
 puede exigir que el lector tenga un grado escolar.
 

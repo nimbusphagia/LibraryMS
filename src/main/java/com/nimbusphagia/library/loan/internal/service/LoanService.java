@@ -74,14 +74,16 @@ public class LoanService {
         statsRepository.findOpenLoansByLibrary(visitor.getId()).stream()
             .map(OpenLoansResponse::of)
             .toList();
-    long overdue = openLoans.stream().mapToLong(OpenLoansResponse::overdue).sum();
-    if (overdue >= role.getOverdueBlockThreshold()) {
+    long blocking = openLoans.stream().mapToLong(OpenLoansResponse::blocking).sum();
+    if (blocking >= role.getOverdueBlockThreshold()) {
       throw new ConflictException(
           ErrorCodes.OVERDUE_LOANS,
           "The visitor has "
-              + overdue
-              + " overdue copy(ies) ("
-              + byLibrary(openLoans, OpenLoansResponse::overdue)
+              + blocking
+              + " copy(ies) overdue beyond the role's "
+              + role.getGraceDays()
+              + " grace day(s) ("
+              + byLibrary(openLoans, OpenLoansResponse::blocking)
               + "); return them first",
           Map.of("openLoans", openLoans));
     }
