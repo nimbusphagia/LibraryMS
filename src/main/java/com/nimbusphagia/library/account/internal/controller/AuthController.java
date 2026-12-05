@@ -70,7 +70,8 @@ class AuthController {
       @AuthenticationPrincipal AccountPrincipal principal,
       HttpServletRequest req,
       HttpServletResponse res) {
-    accountService.changeOwnPassword(principal.getId(), body.currentPassword(), body.newPassword());
+    accountService.changeOwnPassword(
+        principal.getId(), body.currentPassword(), body.newPassword(), req.getSession().getId());
 
     // The session holds a copy of the principal; refresh it so the password-change gate lifts
     AccountPrincipal updated = principal.withPasswordChanged();

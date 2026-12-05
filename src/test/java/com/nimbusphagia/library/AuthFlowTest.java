@@ -67,6 +67,34 @@ class AuthFlowTest extends IntegrationTestBase {
   }
 
   @Test
+  void changingThePasswordSignsOutTheOtherSessions() throws Exception {
+    Cookie session = login("admin", PASSWORD).andReturn().getResponse().getCookie("SESSION");
+    Cookie other = login("admin", PASSWORD).andReturn().getResponse().getCookie("SESSION");
+    // Login rotates the token; the next request issues the new one
+    String token =
+        mockMvc
+            .perform(get("/api/auth/me").cookie(session))
+            .andReturn()
+            .getResponse()
+            .getCookie("XSRF-TOKEN")
+            .getValue();
+
+    mockMvc
+        .perform(
+            post("/api/auth/password")
+                .cookie(session, new Cookie("XSRF-TOKEN", token))
+                .header("X-XSRF-TOKEN", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    "{\"currentPassword\":\"%s\",\"newPassword\":\"Another-pass-456\"}"
+                        .formatted(PASSWORD)))
+        .andExpect(status().isOk());
+
+    mockMvc.perform(get("/api/auth/me").cookie(session)).andExpect(status().isOk());
+    mockMvc.perform(get("/api/auth/me").cookie(other)).andExpect(status().isUnauthorized());
+  }
+
+  @Test
   void usernameIsCaseInsensitive() throws Exception {
     login("ADMIN", PASSWORD)
         .andExpect(status().isOk())

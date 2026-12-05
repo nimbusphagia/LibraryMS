@@ -11,6 +11,12 @@ class AccountSessionService {
   private final FindByIndexNameSessionRepository<? extends Session> sessions;
 
   void invalidateAll(String username) {
-    sessions.findByPrincipalName(username).keySet().forEach(sessions::deleteById);
+    invalidateAllExcept(username, null);
+  }
+
+  void invalidateAllExcept(String username, String keptSessionId) {
+    sessions.findByPrincipalName(username).keySet().stream()
+        .filter(id -> !id.equals(keptSessionId))
+        .forEach(sessions::deleteById);
   }
 }
