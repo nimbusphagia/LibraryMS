@@ -3,6 +3,7 @@ package com.nimbusphagia.library.inventory.internal.service;
 import com.nimbusphagia.library.account.internal.entity.Account;
 import com.nimbusphagia.library.catalog.BookLabelData;
 import com.nimbusphagia.library.catalog.CatalogApi;
+import com.nimbusphagia.library.catalog.CopyCount;
 import com.nimbusphagia.library.exception.custom.BadRequestException;
 import com.nimbusphagia.library.exception.custom.ConflictException;
 import com.nimbusphagia.library.exception.custom.ResourceNotFoundException;
@@ -63,6 +64,15 @@ public class CopyService {
             .filter(c -> c.getLibrary().getId().equals(libraryId))
             .orElseThrow(() -> new ResourceNotFoundException("Copy not found in this library"));
     return toResponses(List.of(copy)).get(0);
+  }
+
+  // A book's copies in this library, counted like the catalog and the shelves
+  @Transactional(readOnly = true)
+  public CopyCount countBook(Long libraryId, Long bookId) {
+    List<Copy> copies =
+        copyRepository.findByLibraryIdAndBookIdAndStatusIn(
+            libraryId, bookId, CopyStatus.numberHolding());
+    return StockedBooksImpl.count(copies, labelService.labelsOf(copies));
   }
 
   @Transactional
