@@ -353,7 +353,9 @@ class InventoryFlowTest extends IntegrationTestBase {
             "/api/libraries/" + library + "/labels/mark-placed",
             as("staff"),
             "{\"labels\":[{\"copyId\":%d,\"text\":\"%s\"}]}".formatted(replacement, text))
-        .andExpect(status().isConflict());
+        .andExpect(status().isConflict())
+        .andExpect(
+            jsonPath("$.detail").value("Another copy of this library already shows this label"));
   }
 
   @Test

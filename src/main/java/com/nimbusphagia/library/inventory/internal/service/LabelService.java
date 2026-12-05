@@ -58,8 +58,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
-import org.springframework.core.NestedExceptionUtils;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -214,7 +212,7 @@ public class LabelService {
     BookLabel pattern = BookLabel.builder().library(library).book(book).build();
     requireFree(pattern, scheme, parts, options, numbers);
     setParts(pattern, scheme, parts);
-    saveAndFlush(pattern);
+    bookLabelRepository.saveAndFlush(pattern);
     writeRevision(pattern, actorId, INITIAL_REASON);
     return pattern;
   }
@@ -319,7 +317,7 @@ public class LabelService {
       }
       // The data that outdated it came back
       pattern.setOutdated(false);
-      saveAndFlush(pattern);
+      bookLabelRepository.saveAndFlush(pattern);
       return LabelImpact.NONE;
     }
     Long libraryId = pattern.getLibrary().getId();
@@ -330,7 +328,7 @@ public class LabelService {
         return LabelImpact.NONE;
       }
       pattern.setOutdated(true);
-      saveAndFlush(pattern);
+      bookLabelRepository.saveAndFlush(pattern);
       return new LabelImpact(0, 0, 1);
     }
     return change(pattern, r.scheme(), r.parts(), actorId, AUTO_REASON);
@@ -374,7 +372,7 @@ public class LabelService {
     setParts(pattern, scheme, parts);
     pattern.setOutdated(false);
     pattern.setRevision(pattern.getRevision() + 1);
-    saveAndFlush(pattern);
+    bookLabelRepository.saveAndFlush(pattern);
     writeRevision(pattern, actorId, reason);
     int outdated =
         (int)
@@ -458,11 +456,11 @@ public class LabelService {
 
     // Cleared first, so copies swapping texts within the batch never meet the unique index
     changing.forEach(Copy::clearPlaced);
-    saveAndFlush(changing);
+    copyRepository.saveAllAndFlush(changing);
     Account actor = actorRef(actorId);
     Instant now = clock.instant();
     changing.forEach(c -> c.place(texts.get(c.getId()), now, actor));
-    saveAndFlush(changing);
+    copyRepository.saveAllAndFlush(changing);
 
     Map<Long, CopyLabelResponse> labels = labelsOf(copies);
     return copies.stream().map(c -> labels.get(c.getId())).toList();
@@ -718,36 +716,5 @@ public class LabelService {
 
   private Account actorRef(Long accountId) {
     return entityManager.getReference(Account.class, accountId);
-  }
-
-  private void saveAndFlush(List<Copy> copies) {
-    try {
-      copyRepository.saveAllAndFlush(copies);
-    } catch (DataIntegrityViolationException e) {
-      throw translate(e);
-    }
-  }
-
-  private void saveAndFlush(BookLabel pattern) {
-    try {
-      bookLabelRepository.saveAndFlush(pattern);
-    } catch (DataIntegrityViolationException e) {
-      throw translate(e);
-    }
-  }
-
-  // Concurrent writers that passed the checks meet the indexes
-  private RuntimeException translate(DataIntegrityViolationException e) {
-    String cause = String.valueOf(NestedExceptionUtils.getMostSpecificCause(e).getMessage());
-    if (cause.contains("uq_book_label_library_code_lower")) {
-      return new ConflictException("Another book of this library already has this label");
-    }
-    if (cause.contains("uq_copy_library_placed_text_lower")) {
-      return new ConflictException("Another copy of this library already shows this label");
-    }
-    if (cause.contains("uq_book_label_library_book")) {
-      return new ConflictException("The book's label was created meanwhile; please retry");
-    }
-    return e;
   }
 }

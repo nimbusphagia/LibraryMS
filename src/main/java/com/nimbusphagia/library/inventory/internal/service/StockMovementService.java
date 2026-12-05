@@ -41,8 +41,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import org.springframework.core.NestedExceptionUtils;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -342,16 +340,7 @@ public class StockMovementService {
       copies.add(
           Copy.builder().library(library).book(book).shelf(shelf).iteration(first + i).build());
     }
-    try {
-      return copyRepository.saveAllAndFlush(copies);
-    } catch (DataIntegrityViolationException e) {
-      String cause = String.valueOf(NestedExceptionUtils.getMostSpecificCause(e).getMessage());
-      if (cause.contains("uq_copy_library_book_iteration")) {
-        throw new ConflictException(
-            "Copy numbers for book " + item.bookId() + " changed while registering; please retry");
-      }
-      throw e;
-    }
+    return copyRepository.saveAllAndFlush(copies);
   }
 
   private void ensurePattern(
