@@ -175,7 +175,7 @@ public class CopyService {
             .build());
   }
 
-  private List<CopyResponse> toResponses(List<Copy> copies) {
+  List<CopyResponse> toResponses(List<Copy> copies) {
     if (copies.isEmpty()) return List.of();
 
     Set<Long> bookIds = copies.stream().map(c -> c.getBook().getId()).collect(Collectors.toSet());

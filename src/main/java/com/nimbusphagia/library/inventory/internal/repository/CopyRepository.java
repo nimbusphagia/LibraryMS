@@ -51,6 +51,46 @@ public interface CopyRepository extends JpaRepository<Copy, Long>, JpaSpecificat
   @EntityGraph(attributePaths = {"book", "placedBy"})
   List<Copy> findByLibraryIdAndStatusInOrderById(Long libraryId, Set<CopyStatus> statuses);
 
+  @EntityGraph(attributePaths = {"placedBy"})
+  List<Copy> findByLibraryIdAndStatusIn(Long libraryId, Set<CopyStatus> statuses);
+
+  @EntityGraph(attributePaths = {"placedBy"})
+  List<Copy> findByShelfIdAndStatusIn(Long shelfId, Set<CopyStatus> statuses);
+
+  // In label order, as they stand on the shelf; copies of books without a pattern go last
+  @EntityGraph(attributePaths = {"shelf", "placedBy"})
+  @Query(
+      value =
+          """
+          SELECT c FROM Copy c
+          LEFT JOIN BookLabel bl ON bl.library = c.library AND bl.book = c.book
+          WHERE c.shelf.id = :shelfId
+            AND c.status IN :statuses
+            AND (:damaged = FALSE OR c.damagedAt IS NOT NULL)
+            AND (LOWER(FUNCTION('unaccent', c.book.title))
+                   LIKE LOWER(FUNCTION('unaccent', :pattern)) ESCAPE '\\'
+              OR LOWER(FUNCTION('unaccent', c.placedText))
+                   LIKE LOWER(FUNCTION('unaccent', :pattern)) ESCAPE '\\')
+          ORDER BY bl.code ASC NULLS LAST, c.book.title, c.iteration
+          """,
+      countQuery =
+          """
+          SELECT COUNT(c) FROM Copy c
+          WHERE c.shelf.id = :shelfId
+            AND c.status IN :statuses
+            AND (:damaged = FALSE OR c.damagedAt IS NOT NULL)
+            AND (LOWER(FUNCTION('unaccent', c.book.title))
+                   LIKE LOWER(FUNCTION('unaccent', :pattern)) ESCAPE '\\'
+              OR LOWER(FUNCTION('unaccent', c.placedText))
+                   LIKE LOWER(FUNCTION('unaccent', :pattern)) ESCAPE '\\')
+          """)
+  Page<Copy> findOnShelf(
+      @Param("shelfId") Long shelfId,
+      @Param("statuses") Set<CopyStatus> statuses,
+      @Param("damaged") boolean damaged,
+      @Param("pattern") String pattern,
+      Pageable pageable);
+
   List<Copy> findByLibraryIdAndBookIdAndStatusIn(
       Long libraryId, Long bookId, Set<CopyStatus> statuses);
 

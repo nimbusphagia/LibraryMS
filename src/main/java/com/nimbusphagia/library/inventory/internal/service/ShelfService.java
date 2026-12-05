@@ -1,17 +1,28 @@
 package com.nimbusphagia.library.inventory.internal.service;
 
+import com.nimbusphagia.library.catalog.CopyCount;
+import com.nimbusphagia.library.catalog.internal.repository.CatalogSpecifications;
 import com.nimbusphagia.library.exception.custom.BadRequestException;
 import com.nimbusphagia.library.exception.custom.ConflictException;
 import com.nimbusphagia.library.exception.custom.ResourceNotFoundException;
+import com.nimbusphagia.library.inventory.internal.dto.copy.CopyResponse;
+import com.nimbusphagia.library.inventory.internal.dto.shelf.ShelfCopyFilter;
 import com.nimbusphagia.library.inventory.internal.dto.shelf.ShelfRequest;
 import com.nimbusphagia.library.inventory.internal.dto.shelf.ShelfResponse;
+import com.nimbusphagia.library.inventory.internal.entity.Copy;
+import com.nimbusphagia.library.inventory.internal.entity.CopyStatus;
 import com.nimbusphagia.library.inventory.internal.entity.Library;
 import com.nimbusphagia.library.inventory.internal.entity.Shelf;
 import com.nimbusphagia.library.inventory.internal.repository.CopyRepository;
 import com.nimbusphagia.library.inventory.internal.repository.LibraryRepository;
 import com.nimbusphagia.library.inventory.internal.repository.ShelfRepository;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +32,10 @@ public class ShelfService {
   private final LibraryRepository libraryRepository;
   private final ShelfRepository shelfRepository;
   private final CopyRepository copyRepository;
+  private final CopyService copyService;
+  private final LabelService labelService;
+
+  private static final CopyCount NO_COPIES = new CopyCount(0, 0, 0, 0);
 
   @Transactional
   public ShelfResponse create(Long libraryId, ShelfRequest request) {
@@ -34,7 +49,7 @@ public class ShelfService {
     if (shelfRepository.existsByLibraryIdAndNameIgnoreCase(libraryId, request.name())) {
       throw new ConflictException("Shelf name already exists in this library");
     }
-    return ShelfResponse.fromEntity(shelfRepository.save(request.toEntity(library)));
+    return ShelfResponse.of(shelfRepository.save(request.toEntity(library)), NO_COPIES);
   }
 
   @Transactional
@@ -45,7 +60,7 @@ public class ShelfService {
       throw new ConflictException("Shelf name already exists in this library");
     }
     request.replace(shelf);
-    return ShelfResponse.fromEntity(shelf);
+    return toResponse(shelf);
   }
 
   @Transactional(readOnly = true)
@@ -53,21 +68,25 @@ public class ShelfService {
     if (!libraryRepository.existsById(libraryId)) {
       throw new ResourceNotFoundException("Library not found");
     }
+    List<Copy> copies =
+        copyRepository.findByLibraryIdAndStatusIn(libraryId, CopyStatus.numberHolding());
+    Map<Long, CopyCount> counts =
+        StockedBooksImpl.countBy(copies, labelService.labelsOf(copies), c -> c.getShelf().getId());
     return shelfRepository.findByLibraryIdOrderByDefaultShelfDescNameAsc(libraryId).stream()
-        .map(ShelfResponse::fromEntity)
+        .map(s -> ShelfResponse.of(s, counts.getOrDefault(s.getId(), NO_COPIES)))
         .toList();
   }
 
   @Transactional(readOnly = true)
   public ShelfResponse findOne(Long libraryId, Long shelfId) {
-    return ShelfResponse.fromEntity(find(libraryId, shelfId));
+    return toResponse(find(libraryId, shelfId));
   }
 
   @Transactional
   public ShelfResponse makeDefault(Long libraryId, Long shelfId) {
     Shelf shelf = find(libraryId, shelfId);
     if (shelf.isDefaultShelf()) {
-      return ShelfResponse.fromEntity(shelf);
+      return toResponse(shelf);
     }
 
     shelfRepository
@@ -80,7 +99,7 @@ public class ShelfService {
 
     shelf.setDefaultShelf(true);
     shelfRepository.saveAndFlush(shelf);
-    return ShelfResponse.fromEntity(shelf);
+    return toResponse(shelf);
   }
 
   @Transactional
@@ -95,7 +114,27 @@ public class ShelfService {
     shelfRepository.delete(shelf);
   }
 
-  // Helper
+  @Transactional(readOnly = true)
+  public Page<CopyResponse> findCopies(
+      Long libraryId, Long shelfId, ShelfCopyFilter filter, Pageable pageable) {
+    find(libraryId, shelfId);
+    String pattern = filter.q() == null ? "%" : CatalogSpecifications.pattern(filter.q());
+    // The query sets the order
+    Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
+    Page<Copy> page =
+        copyRepository.findOnShelf(
+            shelfId, filter.status(), Boolean.TRUE.equals(filter.damaged()), pattern, unsorted);
+    return new PageImpl<>(
+        copyService.toResponses(page.getContent()), unsorted, page.getTotalElements());
+  }
+
+  // Helpers
+  private ShelfResponse toResponse(Shelf shelf) {
+    List<Copy> copies =
+        copyRepository.findByShelfIdAndStatusIn(shelf.getId(), CopyStatus.numberHolding());
+    return ShelfResponse.of(shelf, StockedBooksImpl.count(copies, labelService.labelsOf(copies)));
+  }
+
   private Shelf find(Long libraryId, Long shelfId) {
     return shelfRepository
         .findByIdAndLibraryId(shelfId, libraryId)

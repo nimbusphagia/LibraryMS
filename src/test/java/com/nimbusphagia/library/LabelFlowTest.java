@@ -345,6 +345,56 @@ class LabelFlowTest extends IntegrationTestBase {
   }
 
   @Test
+  void aShelfCountsItsCopiesLikeTheCatalogAndListsThemInLabelOrder() throws Exception {
+    long novela = created("/api/categories", "{\"name\":\"Novela\",\"code\":\"NOV\"}");
+    long quijote = book("{\"title\":\"Quijote\",\"categoryId\":" + novela + "}");
+    long lazarillo = book("{\"title\":\"Lazarillo\",\"categoryId\":" + novela + "}");
+    long unpatterned = book("{\"title\":\"Ábaco\",\"categoryId\":" + novela + "}");
+    long placed = copy(quijote);
+    long second = copy(quijote);
+    long damaged = copy(lazarillo);
+    long last = copy(unpatterned);
+    create(quijote, "staff", "{}");
+    create(lazarillo, "staff", "{}");
+    placeLabel(library, placed);
+    String damage = "/api/libraries/" + library + "/copies/" + damaged + "/damage";
+    send(post(damage), as("admin"), "{\"reason\":\"Torn\"}")
+        .andExpect(status().isOk());
+    send(put("/api/categories/" + novela), as("admin"), "{\"name\":\"Novela\",\"code\":\"NAR\"}")
+        .andExpect(status().isOk());
+
+    String shelves = "/api/libraries/" + library + "/shelves";
+    long shelf = read(mockMvc.perform(get(shelves).with(as("staff"))), "$[0].id");
+    mockMvc
+        .perform(get(shelves).with(as("staff")))
+        .andExpect(jsonPath("$[0].copies.total").value(4))
+        .andExpect(jsonPath("$[0].copies.damaged").value(1))
+        .andExpect(jsonPath("$[0].copies.outdatedLabels").value(1));
+    mockMvc
+        .perform(get(shelves + "/" + shelf).with(as("staff")))
+        .andExpect(jsonPath("$.copies.total").value(4))
+        .andExpect(jsonPath("$.copies.outdatedLabels").value(1));
+
+    String copies = shelves + "/" + shelf + "/copies";
+    mockMvc
+        .perform(get(copies).with(as("staff")))
+        .andExpect(
+            jsonPath(
+                "$.content[*].id",
+                contains((int) damaged, (int) placed, (int) second, (int) last)))
+        .andExpect(jsonPath("$.content[1].label.state").value("OUTDATED"));
+    mockMvc
+        .perform(get(copies).param("q", "abaco").with(as("staff")))
+        .andExpect(jsonPath("$.content[*].id", contains((int) last)));
+    mockMvc
+        .perform(get(copies).param("q", "nov / qui").with(as("staff")))
+        .andExpect(jsonPath("$.content[*].id", contains((int) placed)));
+    mockMvc
+        .perform(get(copies).param("damaged", "true").with(as("staff")))
+        .andExpect(jsonPath("$.content[*].id", contains((int) damaged)));
+  }
+
+  @Test
   void aPatternThatWouldCollideWaitsOutdatedForAnAlternative() throws Exception {
     long quijote = book("{\"title\":\"Quijote\"}");
     long other = book("{\"title\":\"Hamlet\"}");
