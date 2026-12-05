@@ -428,7 +428,7 @@ class VisitorFlowTest extends IntegrationTestBase {
             doPost(
                 "/api/institutions/" + institutionId + "/visitors",
                 as("staff"),
-                "{\"name\":\"Bea\",\"roleId\":"
+                "{\"name\":\"Bárbara\",\"roleId\":"
                     + jdbc.queryForObject("SELECT id FROM visitor_role", Long.class)
                     + "}"));
     lend(library, other, copy(library), "librarian").andExpect(status().isCreated());
@@ -449,6 +449,17 @@ class VisitorFlowTest extends IntegrationTestBase {
         .perform(get(loans).param("visitorId", String.valueOf(other)).with(as("staff")))
         .andExpect(jsonPath("$.content[0].loanedByRole").value("LIBRARIAN"))
         .andExpect(jsonPath("$.content[0].daysLate").value(0));
+    // Names are searched ignoring case and accents
+    mockMvc
+        .perform(get(loans).param("visitorName", "barbara").with(as("staff")))
+        .andExpect(jsonPath("$.content.length()").value(1))
+        .andExpect(jsonPath("$.content[0].visitorId").value(other));
+    mockMvc
+        .perform(
+            get("/api/institutions/" + institutionId + "/visitors")
+                .param("search", "BARBARA")
+                .with(as("staff")))
+        .andExpect(jsonPath("$.content.length()").value(1));
 
     // Several statuses add up
     mockMvc

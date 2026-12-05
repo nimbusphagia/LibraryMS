@@ -1,7 +1,6 @@
 package com.nimbusphagia.library.inventory.internal.service;
 
 import com.nimbusphagia.library.catalog.CopyCount;
-import com.nimbusphagia.library.catalog.internal.repository.CatalogSpecifications;
 import com.nimbusphagia.library.exception.custom.BadRequestException;
 import com.nimbusphagia.library.exception.custom.ConflictException;
 import com.nimbusphagia.library.exception.custom.ResourceNotFoundException;
@@ -16,6 +15,7 @@ import com.nimbusphagia.library.inventory.internal.entity.Shelf;
 import com.nimbusphagia.library.inventory.internal.repository.CopyRepository;
 import com.nimbusphagia.library.inventory.internal.repository.LibraryRepository;
 import com.nimbusphagia.library.inventory.internal.repository.ShelfRepository;
+import com.nimbusphagia.library.shared.persistence.TextSearch;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -118,7 +118,7 @@ public class ShelfService {
   public Page<CopyResponse> findCopies(
       Long libraryId, Long shelfId, ShelfCopyFilter filter, Pageable pageable) {
     find(libraryId, shelfId);
-    String pattern = filter.q() == null ? "%" : CatalogSpecifications.pattern(filter.q());
+    String pattern = filter.q() == null ? "%" : TextSearch.pattern(filter.q());
     // The query sets the order
     Pageable unsorted = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize());
     Page<Copy> page =

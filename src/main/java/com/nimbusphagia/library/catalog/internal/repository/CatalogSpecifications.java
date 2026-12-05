@@ -1,5 +1,8 @@
 package com.nimbusphagia.library.catalog.internal.repository;
 
+import static com.nimbusphagia.library.shared.persistence.TextSearch.contains;
+import static com.nimbusphagia.library.shared.persistence.TextSearch.pattern;
+
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.From;
@@ -41,26 +44,9 @@ public final class CatalogSpecifications {
     };
   }
 
-  public static String pattern(String search) {
-    return "%" + escapeLike(search.strip()) + "%";
-  }
-
-  // Case- and accent-insensitive LIKE against a pattern built by pattern()
-  public static Predicate contains(CriteriaBuilder cb, Expression<String> expr, String pattern) {
-    return cb.like(cb.lower(unaccent(cb, expr)), cb.lower(unaccent(cb, cb.literal(pattern))), '\\');
-  }
-
   public static Expression<String> fullName(CriteriaBuilder cb, From<?, ?> author) {
     return cb.concat(
         cb.concat(author.<String>get("firstName"), " "),
         cb.coalesce(author.<String>get("lastName"), ""));
-  }
-
-  private static Expression<String> unaccent(CriteriaBuilder cb, Expression<String> expr) {
-    return cb.function("unaccent", String.class, expr);
-  }
-
-  public static String escapeLike(String s) {
-    return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
   }
 }

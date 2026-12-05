@@ -1,5 +1,8 @@
 package com.nimbusphagia.library.loan.internal.repository;
 
+import static com.nimbusphagia.library.shared.persistence.TextSearch.contains;
+import static com.nimbusphagia.library.shared.persistence.TextSearch.pattern;
+
 import com.nimbusphagia.library.loan.internal.dto.visitor.VisitorFilter;
 import com.nimbusphagia.library.loan.internal.entity.Reputation;
 import com.nimbusphagia.library.loan.internal.entity.Visitor;
@@ -22,8 +25,7 @@ public final class VisitorSpecifications {
           predicates.add(cb.equal(root.get("institutionId"), institutionId));
 
           if (f.search() != null) {
-            String pattern = "%" + escapeLike(f.search().toLowerCase()) + "%";
-            predicates.add(cb.like(cb.lower(root.get("name")), pattern, '\\'));
+            predicates.add(contains(cb, root.get("name"), pattern(f.search())));
           }
           if (f.roleId() != null) {
             predicates.add(cb.equal(root.get("role").get("id"), f.roleId()));
@@ -68,9 +70,5 @@ public final class VisitorSpecifications {
       matching.select(stats.get("visitorId")).where(predicates.toArray(Predicate[]::new));
       return root.get("id").in(matching);
     };
-  }
-
-  private static String escapeLike(String s) {
-    return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
   }
 }
