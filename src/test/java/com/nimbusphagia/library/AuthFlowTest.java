@@ -39,8 +39,7 @@ class AuthFlowTest extends IntegrationTestBase {
   void loginSucceedsAndSetsCookies() throws Exception {
     login("admin", PASSWORD)
         .andExpect(status().isOk())
-        // HttpOnly/SameSite no se verifican aqui: MockMvc no pasa por Tomcat y no refleja
-        // los atributos que la app real envia
+        // HttpOnly/SameSite aren't checked: MockMvc skips Tomcat, which sets them in the real app
         .andExpect(cookie().exists("SESSION"))
         .andExpect(jsonPath("$.username").value("admin"))
         .andExpect(jsonPath("$.role").value("ADMIN"))
@@ -54,6 +53,21 @@ class AuthFlowTest extends IntegrationTestBase {
     createAccount("inactive-user", AccountRole.STAFF, false);
 
     login(username, password).andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  void requestsWithoutASessionAre401() throws Exception {
+    String token = anonymousCsrfToken();
+
+    mockMvc.perform(get("/api/books")).andExpect(status().isUnauthorized());
+    mockMvc
+        .perform(
+            post("/api/authors")
+                .cookie(new Cookie("XSRF-TOKEN", token))
+                .header("X-XSRF-TOKEN", token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"firstName\":\"Gabriel\"}"))
+        .andExpect(status().isUnauthorized());
   }
 
   @Test

@@ -389,23 +389,6 @@ class VisitorFlowTest extends IntegrationTestBase {
   }
 
   @Test
-  void onlyLibrariansLendDamagedCopies() throws Exception {
-    long visitor = visitor(institutionId, role(institutionId));
-    long library = library(institutionId);
-    long damaged = copy(library);
-    doPost(
-            "/api/libraries/" + library + "/copies/" + damaged + "/damage",
-            as("librarian"),
-            "{\"reason\":\"Torn pages\"}")
-        .andExpect(status().isOk());
-
-    lend(library, visitor, damaged, "staff")
-        .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.code").value("REQUIRES_LIBRARIAN"));
-    lend(library, visitor, damaged, "librarian").andExpect(status().isCreated());
-  }
-
-  @Test
   void theLoanListingTellsWhoLentEachLoanItsDelayAndItsCopies() throws Exception {
     long visitor = visitor(institutionId, role(institutionId));
     long library = library(institutionId);

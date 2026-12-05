@@ -103,9 +103,13 @@ class InventoryFlowTest extends IntegrationTestBase {
   }
 
   private ResultActions lend(long copy) throws Exception {
+    return lend(copy, "staff");
+  }
+
+  private ResultActions lend(long copy, String who) throws Exception {
     return doPost(
         "/api/libraries/" + library + "/loans",
-        as("staff"),
+        as(who),
         "{\"visitorId\":" + visitor() + ",\"copyIds\":[" + copy + "]}");
   }
 
@@ -224,6 +228,9 @@ class InventoryFlowTest extends IntegrationTestBase {
     lend(copy)
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.code").value("REQUIRES_LIBRARIAN"));
+    long other = copy();
+    condition(other, "damage", "librarian").andExpect(status().isOk());
+    lend(other, "librarian").andExpect(status().isCreated());
 
     condition(copy, "repair", "librarian").andExpect(status().isOk());
     assertThat(copyRow(copy).get("damaged_at")).isNull();

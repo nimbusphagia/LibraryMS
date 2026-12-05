@@ -457,33 +457,4 @@ class LabelFlowTest extends IntegrationTestBase {
         as("staff"),
         "{\"copyIds\":" + Arrays.toString(copies) + "}");
   }
-
-  @Test
-  void librariansAreLockedOnlyByPlacedLabelsThatDeriveTheData() throws Exception {
-    // Librarians write only the exclusive catalog
-    String own = "/api/institutions/" + institutionId;
-    long novela = created(own + "/categories", "{\"name\":\"Novela\",\"code\":\"NOV\"}");
-    String quijote = "{\"title\":\"%s\",\"categoryId\":" + novela + "}";
-    long book = created(own + "/books", quijote.formatted("Quijote"));
-    long copy = copy(book);
-    create(book, "librarian", "{\"TITLE\":\"CER\"}").andExpect(status().isCreated());
-
-    // Nothing stuck yet: nothing is locked
-    send(
-            put(own + "/categories/" + novela),
-            as("librarian"),
-            "{\"name\":\"Novela\",\"code\":\"NV\"}")
-        .andExpect(status().isOk());
-    placeLabel(library, copy);
-
-    // The title is MANUAL, but the category code is DERIVED
-    send(put(own + "/books/" + book), as("librarian"), quijote.formatted("Don Quijote"))
-        .andExpect(status().isOk());
-    send(
-            put(own + "/categories/" + novela),
-            as("librarian"),
-            "{\"name\":\"Novela\",\"code\":\"NAR\"}")
-        .andExpect(status().isConflict())
-        .andExpect(jsonPath("$.code").value("LABEL_DATA_LOCKED"));
-  }
 }

@@ -63,7 +63,8 @@ class TenancyFlowTest extends IntegrationTestBase {
     Long foreignInstitution = createInstitution(foreignOrg, "Foreign school");
     Long foreignLibrary =
         jdbc.queryForObject(
-            "INSERT INTO library (institution_id, name, label_scheme_id) VALUES (?, 'Foreign', 1)"
+            "INSERT INTO library (institution_id, name, label_scheme_id) SELECT ?, 'Foreign', id"
+                + " FROM label_scheme WHERE organization_id IS NULL AND name = 'Spring'"
                 + " RETURNING id",
             Long.class,
             foreignInstitution);
