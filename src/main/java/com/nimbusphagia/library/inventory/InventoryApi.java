@@ -13,7 +13,8 @@ public interface InventoryApi {
   void reserveForLoan(Long libraryId, Set<Long> copyIds, boolean allowDamaged);
 
   // Damaged returns are marked damaged, with the notes as the reason
-  void releaseFromLoan(Set<Long> copyIds, boolean damaged, Long actorId, String notes);
+  void releaseFromLoan(
+      Long libraryId, Set<Long> copyIds, boolean damaged, Long actorId, String notes);
 
   // Keys are copy ids, values the loan lines that lost or discarded them
   void registerLoanLoss(Long libraryId, Map<Long, Long> loanLineByCopy, Long actorId, String notes);

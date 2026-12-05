@@ -19,11 +19,11 @@ import com.nimbusphagia.library.inventory.internal.entity.Shelf;
 import com.nimbusphagia.library.inventory.internal.repository.CopyConditionEventRepository;
 import com.nimbusphagia.library.inventory.internal.repository.CopyRepository;
 import com.nimbusphagia.library.inventory.internal.repository.CopySpecifications;
-import com.nimbusphagia.library.inventory.internal.repository.LibraryRepository;
 import com.nimbusphagia.library.inventory.internal.repository.ShelfRepository;
 import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -41,7 +41,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class CopyService {
-  private final LibraryRepository libraryRepository;
   private final ShelfRepository shelfRepository;
   private final CopyRepository copyRepository;
   private final LabelService labelService;
@@ -52,9 +51,6 @@ public class CopyService {
 
   @Transactional(readOnly = true)
   public Page<CopyResponse> findAll(Long libraryId, CopyFilter filter, Pageable pageable) {
-    if (!libraryRepository.existsById(libraryId)) {
-      throw new ResourceNotFoundException("Library not found");
-    }
     Page<Copy> page = copyRepository.findAll(CopySpecifications.from(libraryId, filter), pageable);
     return new PageImpl<>(toResponses(page.getContent()), pageable, page.getTotalElements());
   }
@@ -76,29 +72,16 @@ public class CopyService {
             .findByIdAndLibraryId(request.shelfId(), libraryId)
             .orElseThrow(() -> new ResourceNotFoundException("Shelf not found in this library"));
 
-    Set<Long> ids = new HashSet<>();
-    for (Long id : request.copyIds()) {
-      if (!ids.add(id)) {
-        throw new BadRequestException("Copy " + id + " appears more than once");
-      }
-    }
-
-    Map<Long, Copy> byId = new HashMap<>();
-    for (Copy copy : copyRepository.findAllByIdInForUpdate(ids)) {
-      byId.put(copy.getId(), copy);
-    }
-
-    List<Copy> copies = new ArrayList<>();
-    for (Long id : request.copyIds()) {
-      Copy copy = byId.get(id);
-      if (copy == null || !copy.getLibrary().getId().equals(libraryId)) {
-        throw new ResourceNotFoundException("Copy " + id + " not found in this library");
-      }
+    List<Copy> copies = lockInLibrary(libraryId, request.copyIds());
+    for (Copy copy : copies) {
       if (copy.getStatus() != CopyStatus.AVAILABLE) {
         throw new BadRequestException(
-            "Copy " + id + " is " + copy.getStatus() + "; only available copies can be moved");
+            "Copy "
+                + copy.getId()
+                + " is "
+                + copy.getStatus()
+                + "; only available copies can be moved");
       }
-      copies.add(copy);
     }
 
     for (Copy copy : copies) {
@@ -152,16 +135,37 @@ public class CopyService {
 
   // Helpers
   private Copy lockAvailable(Long libraryId, Long copyId) {
-    Copy copy =
-        copyRepository.findAllByIdInForUpdate(Set.of(copyId)).stream()
-            .filter(c -> c.getLibrary().getId().equals(libraryId))
-            .findFirst()
-            .orElseThrow(() -> new ResourceNotFoundException("Copy not found in this library"));
+    Copy copy = lockInLibrary(libraryId, List.of(copyId)).get(0);
     if (copy.getStatus() != CopyStatus.AVAILABLE) {
       throw new BadRequestException(
           "Copy " + copyId + " is " + copy.getStatus() + "; only available copies can change");
     }
     return copy;
+  }
+
+  // Copies in request order, locked for update
+  List<Copy> lockInLibrary(Long libraryId, Collection<Long> copyIds) {
+    Set<Long> ids = new HashSet<>();
+    for (Long id : copyIds) {
+      if (!ids.add(id)) {
+        throw new BadRequestException("Copy " + id + " appears more than once");
+      }
+    }
+
+    Map<Long, Copy> byId = new HashMap<>();
+    for (Copy copy : copyRepository.findAllByIdInForUpdate(ids)) {
+      byId.put(copy.getId(), copy);
+    }
+
+    List<Copy> copies = new ArrayList<>();
+    for (Long id : copyIds) {
+      Copy copy = byId.get(id);
+      if (copy == null || !copy.getLibrary().getId().equals(libraryId)) {
+        throw new ResourceNotFoundException("Copy " + id + " not found in this library");
+      }
+      copies.add(copy);
+    }
+    return copies;
   }
 
   private void recordEvent(

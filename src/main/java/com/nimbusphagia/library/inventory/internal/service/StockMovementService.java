@@ -57,8 +57,10 @@ public class StockMovementService {
           MovementReason.LOSS, MovementReason.DAMAGE, MovementReason.DISCARD, MovementReason.OTHER);
 
   private final LibraryRepository libraryRepository;
+  private final LibraryService libraryService;
   private final ShelfRepository shelfRepository;
   private final CopyRepository copyRepository;
+  private final CopyService copyService;
   private final StockMovementRepository movementRepository;
   private final StockMovementLineRepository lineRepository;
   private final CatalogApi catalogApi;
@@ -72,7 +74,7 @@ public class StockMovementService {
     if (!ENTRY_REASONS.contains(request.reason())) {
       throw new BadRequestException(request.reason() + " is not a valid reason for an entry");
     }
-    Library library = activeLibrary(libraryId);
+    Library library = libraryService.findActive(libraryId);
     validateBooks(library.getInstitutionId(), request.items());
 
     StockMovement movement =
@@ -114,8 +116,8 @@ public class StockMovementService {
   @Transactional
   public StockEntryResponse registerRecovery(
       Long libraryId, StockRecoveryRequest request, Long actorId) {
-    Library library = activeLibrary(libraryId);
-    List<Copy> copies = lockInLibrary(libraryId, request.copyIds());
+    Library library = libraryService.findActive(libraryId);
+    List<Copy> copies = copyService.lockInLibrary(libraryId, request.copyIds());
     Map<Long, StockMovementLine> lossLines = new HashMap<>();
     for (Copy copy : copies) {
       if (copy.getStatus() != CopyStatus.LOST) {
@@ -181,9 +183,9 @@ public class StockMovementService {
     if (!EXIT_REASONS.contains(request.reason())) {
       throw new BadRequestException(request.reason() + " is not a valid reason for an exit");
     }
-    Library library = activeLibrary(libraryId);
+    Library library = libraryService.findActive(libraryId);
     CopyStatus target = statusFor(request.reason());
-    List<Copy> copies = lockInLibrary(libraryId, request.copyIds());
+    List<Copy> copies = copyService.lockInLibrary(libraryId, request.copyIds());
     StockMovement movement =
         exit(library, request.reason(), target, request.notes(), copies, Map.of(), actorId);
 
@@ -213,7 +215,7 @@ public class StockMovementService {
         libraryRepository
             .findById(libraryId)
             .orElseThrow(() -> new ResourceNotFoundException("Library not found"));
-    List<Copy> copies = lockInLibrary(libraryId, List.copyOf(loanLineByCopy.keySet()));
+    List<Copy> copies = copyService.lockInLibrary(libraryId, loanLineByCopy.keySet());
     exit(library, reason, statusFor(reason), notes, copies, loanLineByCopy, actorId);
   }
 
@@ -226,8 +228,8 @@ public class StockMovementService {
       throw new BadRequestException("A copy cannot be transferred to its own library");
     }
     accessGuard.requireLibrary(destinationId);
-    Library origin = activeLibrary(libraryId);
-    Library destination = activeLibrary(destinationId);
+    Library origin = libraryService.findActive(libraryId);
+    Library destination = libraryService.findActive(destinationId);
     if (!origin.getInstitutionId().equals(destination.getInstitutionId())) {
       throw new BadRequestException("Copies are only transferred within the same institution");
     }
@@ -237,7 +239,7 @@ public class StockMovementService {
             .orElseThrow(
                 () -> new BadRequestException("The destination library has no default shelf"));
 
-    List<Copy> originals = lockInLibrary(libraryId, request.copyIds());
+    List<Copy> originals = copyService.lockInLibrary(libraryId, request.copyIds());
     StockMovement exit =
         exit(
             origin,
@@ -353,17 +355,6 @@ public class StockMovementService {
     }
   }
 
-  private Library activeLibrary(Long libraryId) {
-    Library library =
-        libraryRepository
-            .findById(libraryId)
-            .orElseThrow(() -> new ResourceNotFoundException("Library not found"));
-    if (!library.isActive()) {
-      throw new BadRequestException("This library is inactive");
-    }
-    return library;
-  }
-
   private static CopyStatus statusFor(MovementReason reason) {
     return switch (reason) {
       case LOSS -> CopyStatus.LOST;
@@ -371,31 +362,6 @@ public class StockMovementService {
       case DAMAGE, DISCARD, OTHER -> CopyStatus.DISCARDED;
       default -> throw new BadRequestException(reason + " is not a valid reason for an exit");
     };
-  }
-
-  // Copies in request order, locked for update
-  private List<Copy> lockInLibrary(Long libraryId, List<Long> copyIds) {
-    Set<Long> ids = new HashSet<>();
-    for (Long id : copyIds) {
-      if (!ids.add(id)) {
-        throw new BadRequestException("Copy " + id + " appears more than once");
-      }
-    }
-
-    Map<Long, Copy> byId = new HashMap<>();
-    for (Copy copy : copyRepository.findAllByIdInForUpdate(ids)) {
-      byId.put(copy.getId(), copy);
-    }
-
-    List<Copy> copies = new ArrayList<>();
-    for (Long id : copyIds) {
-      Copy copy = byId.get(id);
-      if (copy == null || !copy.getLibrary().getId().equals(libraryId)) {
-        throw new ResourceNotFoundException("Copy " + id + " not found in this library");
-      }
-      copies.add(copy);
-    }
-    return copies;
   }
 
   private StockMovement movement(

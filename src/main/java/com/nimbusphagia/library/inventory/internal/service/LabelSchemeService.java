@@ -38,7 +38,7 @@ public class LabelSchemeService {
 
   @Transactional(readOnly = true)
   public List<LabelSchemeResponse> findAll() {
-    return schemeRepository.findUsableBy(organizationId()).stream()
+    return schemeRepository.findUsableBy(accessGuard.organizationId()).stream()
         .map(LabelSchemeResponse::fromEntity)
         .toList();
   }
@@ -54,7 +54,7 @@ public class LabelSchemeService {
     requireUniqueName(request.name(), null);
     LabelScheme scheme =
         LabelScheme.builder()
-            .organizationId(organizationId())
+            .organizationId(accessGuard.organizationId())
             .name(request.name())
             .layout(request.layout())
             .build();
@@ -94,7 +94,8 @@ public class LabelSchemeService {
   LabelScheme findUsable(Long id) {
     return schemeRepository
         .findById(id)
-        .filter(s -> s.isTemplate() || s.getOrganizationId().equals(organizationId()))
+        .filter(
+            s -> s.isTemplate() || s.getOrganizationId().equals(accessGuard.organizationId()))
         .orElseThrow(() -> new ResourceNotFoundException("Label scheme not found"));
   }
 
@@ -122,7 +123,7 @@ public class LabelSchemeService {
 
   private void requireUniqueName(String name, Long id) {
     if (schemeRepository.existsByOrganizationIdAndNameIgnoreCaseAndIdNot(
-        organizationId(), name, id == null ? 0L : id)) {
+        accessGuard.organizationId(), name, id == null ? 0L : id)) {
       throw new ConflictException("Label scheme name already exists");
     }
   }
@@ -163,9 +164,5 @@ public class LabelSchemeService {
 
   private Long actorId() {
     return accessGuard.current().getId();
-  }
-
-  private Long organizationId() {
-    return accessGuard.current().getOrganizationId();
   }
 }

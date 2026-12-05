@@ -92,8 +92,8 @@ public class LoanResolutionService {
       }
     }
 
-    inventoryApi.releaseFromLoan(returned, false, actorId, request.notes());
-    inventoryApi.releaseFromLoan(returnedDamaged, true, actorId, request.notes());
+    inventoryApi.releaseFromLoan(libraryId, returned, false, actorId, request.notes());
+    inventoryApi.releaseFromLoan(libraryId, returnedDamaged, true, actorId, request.notes());
     inventoryApi.registerLoanLoss(libraryId, lost, actorId, request.notes());
     inventoryApi.registerLoanDiscard(libraryId, discarded, actorId, request.notes());
 

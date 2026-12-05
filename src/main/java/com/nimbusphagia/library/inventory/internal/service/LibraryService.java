@@ -1,6 +1,7 @@
 package com.nimbusphagia.library.inventory.internal.service;
 
 import com.nimbusphagia.library.account.AccountPrincipal;
+import com.nimbusphagia.library.exception.custom.BadRequestException;
 import com.nimbusphagia.library.exception.custom.ConflictException;
 import com.nimbusphagia.library.exception.custom.ResourceNotFoundException;
 import com.nimbusphagia.library.inventory.internal.dto.library.LibraryRequest;
@@ -105,6 +106,15 @@ public class LibraryService {
     Library library = find(id);
     library.setActive(active);
     return LibraryResponse.fromEntity(library);
+  }
+
+  // Stock only enters, leaves or moves through active libraries
+  Library findActive(Long id) {
+    Library library = find(id);
+    if (!library.isActive()) {
+      throw new BadRequestException("This library is inactive");
+    }
+    return library;
   }
 
   private Library find(Long id) {

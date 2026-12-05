@@ -51,8 +51,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class BookService {
-  private static final CopyCount NO_COPIES = new CopyCount(0, 0, 0, 0);
-
   private final BookRepository bookRepository;
   private final AuthorRepository authorRepository;
   private final PublisherRepository publisherRepository;
@@ -115,7 +113,7 @@ public class BookService {
             filter.libraryId(),
             books.stream().map(Book::getId).collect(Collectors.toSet()));
     return books.map(
-        b -> BookResponse.fromEntity(b, copies.getOrDefault(b.getId(), NO_COPIES)));
+        b -> BookResponse.fromEntity(b, copies.getOrDefault(b.getId(), CopyCount.NONE)));
   }
 
   @Transactional(readOnly = true)

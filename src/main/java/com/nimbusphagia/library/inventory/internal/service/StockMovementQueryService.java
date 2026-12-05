@@ -10,7 +10,6 @@ import com.nimbusphagia.library.inventory.internal.dto.stock.StockMovementSummar
 import com.nimbusphagia.library.inventory.internal.entity.Copy;
 import com.nimbusphagia.library.inventory.internal.entity.StockMovement;
 import com.nimbusphagia.library.inventory.internal.entity.StockMovementLine;
-import com.nimbusphagia.library.inventory.internal.repository.LibraryRepository;
 import com.nimbusphagia.library.inventory.internal.repository.StockMovementLineRepository;
 import com.nimbusphagia.library.inventory.internal.repository.StockMovementRepository;
 import com.nimbusphagia.library.inventory.internal.repository.StockMovementSpecifications;
@@ -28,7 +27,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 public class StockMovementQueryService {
-  private final LibraryRepository libraryRepository;
   private final StockMovementRepository movementRepository;
   private final StockMovementLineRepository lineRepository;
   private final CatalogApi catalogApi;
@@ -36,10 +34,6 @@ public class StockMovementQueryService {
   @Transactional(readOnly = true)
   public Page<StockMovementSummaryResponse> findAll(
       Long libraryId, StockMovementFilter filter, Pageable pageable) {
-    if (!libraryRepository.existsById(libraryId)) {
-      throw new ResourceNotFoundException("Library not found");
-    }
-
     Page<StockMovement> page =
         movementRepository.findAll(StockMovementSpecifications.from(libraryId, filter), pageable);
 

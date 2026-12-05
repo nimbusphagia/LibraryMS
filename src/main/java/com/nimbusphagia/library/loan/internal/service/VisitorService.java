@@ -17,12 +17,9 @@ import com.nimbusphagia.library.loan.internal.entity.Visitor;
 import com.nimbusphagia.library.loan.internal.entity.VisitorRole;
 import com.nimbusphagia.library.loan.internal.entity.VisitorStats;
 import com.nimbusphagia.library.loan.internal.repository.LoanMovementLineRepository;
-import com.nimbusphagia.library.loan.internal.repository.SchoolGradeRepository;
 import com.nimbusphagia.library.loan.internal.repository.VisitorRepository;
-import com.nimbusphagia.library.loan.internal.repository.VisitorRoleRepository;
 import com.nimbusphagia.library.loan.internal.repository.VisitorSpecifications;
 import com.nimbusphagia.library.loan.internal.repository.VisitorStatsRepository;
-import com.nimbusphagia.library.organization.AccessGuard;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.Optional;
@@ -39,15 +36,13 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class VisitorService {
   private final VisitorRepository visitorRepository;
-  private final VisitorRoleRepository roleRepository;
-  private final SchoolGradeRepository gradeRepository;
+  private final VisitorCatalogService catalogService;
   private final LoanMovementLineRepository lineRepository;
   private final VisitorStatsRepository statsRepository;
-  private final AccessGuard accessGuard;
 
   @Transactional
   public VisitorResponse create(Long institutionId, VisitorRequest request) {
-    VisitorRole role = findRole(institutionId, request.roleId());
+    VisitorRole role = catalogService.findRole(institutionId, request.roleId());
     SchoolGrade grade = resolveGrade(institutionId, role, request.gradeId());
     assertNameAvailable(institutionId, request.name(), grade, null);
 
@@ -65,7 +60,7 @@ public class VisitorService {
   @Transactional
   public VisitorResponse edit(Long institutionId, Long id, VisitorRequest request) {
     Visitor visitor = find(institutionId, id);
-    VisitorRole role = findRole(institutionId, request.roleId());
+    VisitorRole role = catalogService.findRole(institutionId, request.roleId());
     SchoolGrade grade = resolveGrade(institutionId, role, request.gradeId());
     if (Boolean.TRUE.equals(visitor.getActive())) {
       assertNameAvailable(institutionId, request.name(), grade, id);
@@ -157,12 +152,6 @@ public class VisitorService {
         .orElseThrow(() -> new ResourceNotFoundException("Visitor not found"));
   }
 
-  private VisitorRole findRole(Long institutionId, Long roleId) {
-    return roleRepository
-        .findByIdAndOrganizationIdAndInstitutionId(roleId, organizationId(), institutionId)
-        .orElseThrow(() -> new ResourceNotFoundException("Visitor role not found"));
-  }
-
   private SchoolGrade resolveGrade(Long institutionId, VisitorRole role, Long gradeId) {
     if (!role.isRequiresGrade()) {
       if (gradeId != null) {
@@ -173,9 +162,7 @@ public class VisitorService {
     if (gradeId == null) {
       throw new BadRequestException("Visitors with this role must have a school grade");
     }
-    return gradeRepository
-        .findByIdAndOrganizationIdAndInstitutionId(gradeId, organizationId(), institutionId)
-        .orElseThrow(() -> new ResourceNotFoundException("School grade not found"));
+    return catalogService.findGrade(institutionId, gradeId);
   }
 
   private void assertNameAvailable(
@@ -195,9 +182,5 @@ public class VisitorService {
               + name
               + "\"; rename one of them");
     }
-  }
-
-  private Long organizationId() {
-    return accessGuard.current().getOrganizationId();
   }
 }

@@ -29,6 +29,10 @@ public class AccessGuard {
     throw new UnauthorizedException("Not authenticated");
   }
 
+  public Long organizationId() {
+    return current().getOrganizationId();
+  }
+
   // For rules that depend on the data, which method security annotations cannot see
   public boolean hasRole(String role) {
     return roleHierarchy

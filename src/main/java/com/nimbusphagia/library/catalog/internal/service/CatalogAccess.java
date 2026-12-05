@@ -82,6 +82,6 @@ public class CatalogAccess {
   }
 
   public Long organizationId() {
-    return accessGuard.current().getOrganizationId();
+    return accessGuard.organizationId();
   }
 }
