@@ -16,7 +16,7 @@ public final class CopySpecifications {
       predicates.add(cb.equal(root.get("library").get("id"), libraryId));
       if (f.bookId() != null) predicates.add(cb.equal(root.get("book").get("id"), f.bookId()));
       if (f.shelfId() != null) predicates.add(cb.equal(root.get("shelf").get("id"), f.shelfId()));
-      if (f.status() != null) predicates.add(cb.equal(root.get("status"), f.status()));
+      predicates.add(root.get("status").in(f.status()));
 
       if (Boolean.TRUE.equals(f.unlabeled())) predicates.add(cb.isNull(root.get("placedText")));
       return cb.and(predicates.toArray(Predicate[]::new));

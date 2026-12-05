@@ -393,6 +393,30 @@ class InventoryFlowTest extends IntegrationTestBase {
     recover(lostThenDiscarded, "staff").andExpect(status().isBadRequest());
   }
 
+  // Listing
+
+  @Test
+  void theCopyListingShowsTheInventoryUnlessAskedForOtherStatuses() throws Exception {
+    long book = book();
+    long available = copy(book);
+    long onLoan = copy(book);
+    long lost = copy(book);
+    resolve(lost, "LOST");
+    lend(onLoan).andExpect(status().isCreated());
+
+    String copies = "/api/libraries/" + library + "/copies";
+    mockMvc
+        .perform(get(copies).param("bookId", String.valueOf(book)).with(as("staff")))
+        .andExpect(jsonPath("$.content[*].id", contains((int) available, (int) onLoan)));
+    mockMvc
+        .perform(
+            get(copies)
+                .param("bookId", String.valueOf(book))
+                .param("status", "ON_LOAN", "LOST")
+                .with(as("staff")))
+        .andExpect(jsonPath("$.content[*].id", contains((int) onLoan, (int) lost)));
+  }
+
   // Transfer
 
   @Test
