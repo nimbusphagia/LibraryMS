@@ -9,11 +9,13 @@ import com.nimbusphagia.library.inventory.internal.dto.stock.StockMovementFilter
 import com.nimbusphagia.library.inventory.internal.dto.stock.StockMovementLineResponse;
 import com.nimbusphagia.library.inventory.internal.dto.stock.StockMovementSummaryResponse;
 import com.nimbusphagia.library.inventory.internal.entity.Copy;
+import com.nimbusphagia.library.inventory.internal.entity.MovementReason;
 import com.nimbusphagia.library.inventory.internal.entity.StockMovement;
 import com.nimbusphagia.library.inventory.internal.entity.StockMovementLine;
 import com.nimbusphagia.library.inventory.internal.repository.StockMovementLineRepository;
 import com.nimbusphagia.library.inventory.internal.repository.StockMovementRepository;
 import com.nimbusphagia.library.inventory.internal.repository.StockMovementSpecifications;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +51,17 @@ public class StockMovementQueryService {
 
     return page.map(
         m -> StockMovementSummaryResponse.fromEntity(m, counts.getOrDefault(m.getId(), 0L)));
+  }
+
+  // Every reason, at zero if the library never moved a copy for it
+  @Transactional(readOnly = true)
+  public Map<MovementReason, Long> summarize(Long libraryId) {
+    Map<MovementReason, Long> counts = new EnumMap<>(MovementReason.class);
+    for (MovementReason reason : MovementReason.values()) {
+      counts.put(reason, 0L);
+    }
+    lineRepository.countByReason(libraryId).forEach(c -> counts.put(c.getReason(), c.getTotal()));
+    return counts;
   }
 
   @Transactional(readOnly = true)

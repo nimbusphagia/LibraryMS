@@ -11,11 +11,13 @@ import com.nimbusphagia.library.inventory.internal.dto.stock.StockMovementSummar
 import com.nimbusphagia.library.inventory.internal.dto.stock.StockRecoveryRequest;
 import com.nimbusphagia.library.inventory.internal.dto.stock.StockTransferRequest;
 import com.nimbusphagia.library.inventory.internal.dto.stock.StockTransferResponse;
+import com.nimbusphagia.library.inventory.internal.entity.MovementReason;
 import com.nimbusphagia.library.inventory.internal.service.StockMovementQueryService;
 import com.nimbusphagia.library.inventory.internal.service.StockMovementService;
 import com.nimbusphagia.library.shared.security.LibrarianOnly;
 import com.nimbusphagia.library.shared.security.StaffOnly;
 import jakarta.validation.Valid;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -46,6 +48,12 @@ class StockMovementController {
       @PageableDefault(size = 20, sort = "createdAt", direction = Sort.Direction.DESC)
           Pageable pageable) {
     return queryService.findAll(libraryId, filter, pageable);
+  }
+
+  // Copies moved by reason, across every movement rather than a page of them
+  @GetMapping("/stock-movements/summary")
+  Map<MovementReason, Long> summarize(@PathVariable Long libraryId) {
+    return queryService.summarize(libraryId);
   }
 
   @PostMapping("/stock-entries")

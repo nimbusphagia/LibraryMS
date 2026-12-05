@@ -502,4 +502,23 @@ class InventoryFlowTest extends IntegrationTestBase {
         .andExpect(jsonPath("$.copies[0].label.state").value("UNLABELLED"))
         .andExpect(jsonPath("$.copies[0].label.text").value(text));
   }
+
+  @Test
+  void theSummaryCountsCopiesByReasonLeavingOutRecoveredLosses() throws Exception {
+    long recovered = copy();
+    resolve(recovered, "LOST");
+    recover(recovered, "staff").andExpect(status().isCreated());
+    exit(copy(), "LOSS").andExpect(status().isCreated());
+    exit(copy(), "DAMAGE").andExpect(status().isCreated());
+    copy();
+
+    mockMvc
+        .perform(get("/api/libraries/" + library + "/stock-movements/summary").with(as("staff")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.PURCHASE").value(4))
+        .andExpect(jsonPath("$.DONATION").value(0))
+        .andExpect(jsonPath("$.LOSS").value(1))
+        .andExpect(jsonPath("$.RECOVERY").value(1))
+        .andExpect(jsonPath("$.DAMAGE").value(1));
+  }
 }

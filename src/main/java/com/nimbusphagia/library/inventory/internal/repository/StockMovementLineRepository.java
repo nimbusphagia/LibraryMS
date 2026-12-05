@@ -27,6 +27,23 @@ public interface StockMovementLineRepository extends JpaRepository<StockMovement
       """)
   List<LineCount> countByMovementIds(@Param("ids") Collection<Long> ids);
 
+  interface ReasonCount {
+    MovementReason getReason();
+
+    Long getTotal();
+  }
+
+  // Copies the library moved, by reason; a loss a recovery undid no longer counts
+  @Query(
+      """
+      SELECT m.reason AS reason, COUNT(l) AS total
+      FROM StockMovementLine l JOIN l.movement m
+      WHERE m.library.id = :libraryId
+        AND NOT EXISTS (SELECT r FROM StockMovementLine r WHERE r.recoveredLine = l)
+      GROUP BY m.reason
+      """)
+  List<ReasonCount> countByReason(@Param("libraryId") Long libraryId);
+
   @EntityGraph(attributePaths = {"copy", "copy.shelf"})
   List<StockMovementLine> findByMovementIdOrderByCopyBookIdAscCopyIterationAsc(Long movementId);
 
