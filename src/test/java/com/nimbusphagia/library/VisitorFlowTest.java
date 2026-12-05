@@ -240,7 +240,13 @@ class VisitorFlowTest extends IntegrationTestBase {
 
   @Test
   void overdueLoansInAnyLibraryBlockNewOnesAndOpenLoansBlockDeactivation() throws Exception {
-    long visitor = visitor(institutionId, role(institutionId));
+    long role =
+        created(
+            doPost(
+                "/api/institutions/" + institutionId + "/visitor-roles",
+                as("admin"),
+                ROLE.formatted("Reader").replace("\"graceDays\":0", "\"graceDays\":2")));
+    long visitor = visitor(institutionId, role);
     long library = library(institutionId);
     lend(library, visitor, copy(library), "staff").andExpect(status().isCreated());
 
@@ -252,9 +258,20 @@ class VisitorFlowTest extends IntegrationTestBase {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("VISITOR_HAS_OPEN_LOANS"));
 
+    // Overdue as soon as the due date passes, but within the grace days it does not block yet
     jdbc.update(
         "UPDATE loan_movement SET created_at = now() - interval '30 days',"
             + " expires_by = now() - interval '1 day'");
+    mockMvc
+        .perform(
+            get("/api/institutions/" + institutionId + "/visitors/" + visitor).with(as("staff")))
+        .andExpect(jsonPath("$.openLoans[0].overdue").value(1))
+        .andExpect(jsonPath("$.openLoans[0].blocking").value(0));
+    lend(library, visitor, copy(library), "staff").andExpect(status().isCreated());
+
+    jdbc.update(
+        "UPDATE loan_movement SET created_at = now() - interval '30 days',"
+            + " expires_by = now() - interval '3 days'");
     lend(library, visitor, copy(library), "staff")
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("OVERDUE_LOANS"));
@@ -265,7 +282,8 @@ class VisitorFlowTest extends IntegrationTestBase {
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("OVERDUE_LOANS"))
         .andExpect(jsonPath("$.openLoans[0].library.id").value(library))
-        .andExpect(jsonPath("$.openLoans[0].overdue").value(1));
+        .andExpect(jsonPath("$.openLoans[0].overdue").value(2))
+        .andExpect(jsonPath("$.openLoans[0].blocking").value(2));
   }
 
   @Test
