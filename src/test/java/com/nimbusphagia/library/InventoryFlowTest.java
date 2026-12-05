@@ -477,4 +477,29 @@ class InventoryFlowTest extends IntegrationTestBase {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.lines[0].label").value("OLD 1"));
   }
+
+  @Test
+  void movementCopiesShowTheirLabel() throws Exception {
+    String entry =
+        doPost(
+                "/api/libraries/" + library + "/stock-entries",
+                as("staff"),
+                """
+                {"reason":"PURCHASE","items":[{"bookId":%d,"quantity":1,"labelParts":{}}]}"""
+                    .formatted(book()))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String text = JsonPath.read(entry, "$.copies[0].labelText");
+    Object movement = JsonPath.read(entry, "$.movementId");
+
+    mockMvc
+        .perform(
+            get("/api/libraries/" + library + "/stock-movements/" + movement)
+                .with(as("staff")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.copies[0].label.state").value("UNLABELLED"))
+        .andExpect(jsonPath("$.copies[0].label.text").value(text));
+  }
 }

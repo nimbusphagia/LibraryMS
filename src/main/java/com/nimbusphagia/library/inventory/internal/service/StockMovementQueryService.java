@@ -3,6 +3,7 @@ package com.nimbusphagia.library.inventory.internal.service;
 import com.nimbusphagia.library.catalog.BookLabelData;
 import com.nimbusphagia.library.catalog.CatalogApi;
 import com.nimbusphagia.library.exception.custom.ResourceNotFoundException;
+import com.nimbusphagia.library.inventory.internal.dto.label.CopyLabelResponse;
 import com.nimbusphagia.library.inventory.internal.dto.stock.StockMovementDetailResponse;
 import com.nimbusphagia.library.inventory.internal.dto.stock.StockMovementFilter;
 import com.nimbusphagia.library.inventory.internal.dto.stock.StockMovementLineResponse;
@@ -30,6 +31,7 @@ public class StockMovementQueryService {
   private final StockMovementRepository movementRepository;
   private final StockMovementLineRepository lineRepository;
   private final CatalogApi catalogApi;
+  private final LabelService labelService;
 
   @Transactional(readOnly = true)
   public Page<StockMovementSummaryResponse> findAll(
@@ -63,6 +65,8 @@ public class StockMovementQueryService {
     Set<Long> bookIds =
         lines.stream().map(l -> l.getCopy().getBook().getId()).collect(Collectors.toSet());
     Map<Long, BookLabelData> books = catalogApi.getBookLabelData(bookIds);
+    Map<Long, CopyLabelResponse> labels =
+        labelService.labelsOf(lines.stream().map(StockMovementLine::getCopy).toList());
 
     List<StockMovementLineResponse> copies =
         lines.stream()
@@ -78,7 +82,8 @@ public class StockMovementQueryService {
                       copy.getIteration(),
                       copy.getShelf().getId(),
                       copy.getShelf().getName(),
-                      copy.getStatus());
+                      copy.getStatus(),
+                      labels.get(copy.getId()));
                 })
             .toList();
 
