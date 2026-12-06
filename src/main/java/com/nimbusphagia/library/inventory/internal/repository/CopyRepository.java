@@ -49,9 +49,6 @@ public interface CopyRepository extends JpaRepository<Copy, Long>, JpaSpecificat
 
   boolean existsByShelfId(Long shelfId);
 
-  @EntityGraph(attributePaths = {"book", "placedBy"})
-  List<Copy> findByLibraryIdAndStatusInOrderById(Long libraryId, Set<CopyStatus> statuses);
-
   @EntityGraph(attributePaths = {"placedBy"})
   List<Copy> findByLibraryIdAndStatusIn(Long libraryId, Set<CopyStatus> statuses);
 

@@ -102,9 +102,10 @@ class LabelFlowTest extends IntegrationTestBase {
         get("/api/libraries/" + library + "/copies/" + copy + "/label").with(as("staff")));
   }
 
-  private ResultActions pending() throws Exception {
+  // The library's copies in any of these label states, by book and number
+  private ResultActions copiesIn(String... states) throws Exception {
     return mockMvc.perform(
-        get("/api/libraries/" + library + "/labels/pending").with(as("staff")));
+        get("/api/libraries/" + library + "/copies").param("labelState", states).with(as("staff")));
   }
 
   private ResultActions markPlaced(long copy, String text) throws Exception {
@@ -334,7 +335,8 @@ class LabelFlowTest extends IntegrationTestBase {
         .andExpect(jsonPath("$.placedText").value("NOV / QUI / c.1"))
         .andExpect(jsonPath("$.text").value("NAR / QUI / c.1"));
     copyLabel(unlabelled).andExpect(jsonPath("$.text").value("NAR / QUI / c.2"));
-    pending().andExpect(jsonPath("$[*].copyId", contains((int) placed, (int) unlabelled)));
+    copiesIn("UNLABELLED", "OUTDATED")
+        .andExpect(jsonPath("$.content[*].id", contains((int) placed, (int) unlabelled)));
     refresh(quijote, null).andExpect(status().isBadRequest());
 
     send(put("/api/categories/" + novela), as("admin"), category.formatted("NOV"))
@@ -395,6 +397,34 @@ class LabelFlowTest extends IntegrationTestBase {
   }
 
   @Test
+  void copiesFilterByTheStateTheirLabelsShow() throws Exception {
+    long novela = created("/api/categories", "{\"name\":\"Novela\",\"code\":\"NOV\"}");
+    long quijote = book("{\"title\":\"Quijote\",\"categoryId\":" + novela + "}");
+    long unpatterned = book("{\"title\":\"Ábaco\",\"categoryId\":" + novela + "}");
+    long placed = copy(quijote);
+    long unlabelled = copy(quijote);
+    long none = copy(unpatterned);
+    create(quijote, "staff", "{}");
+    placeLabel(library, placed);
+
+    copiesIn("LABELLED").andExpect(jsonPath("$.content[*].id", contains((int) placed)));
+    copiesIn("UNLABELLED").andExpect(jsonPath("$.content[*].id", contains((int) unlabelled)));
+    copiesIn("NO_PATTERN").andExpect(jsonPath("$.content[*].id", contains((int) none)));
+    copiesIn("OUTDATED").andExpect(jsonPath("$.content").isEmpty());
+
+    send(put("/api/categories/" + novela), as("admin"), "{\"name\":\"Novela\",\"code\":\"NAR\"}")
+        .andExpect(status().isOk());
+
+    copiesIn("LABELLED").andExpect(jsonPath("$.content").isEmpty());
+    copiesIn("OUTDATED")
+        .andExpect(jsonPath("$.content[*].id", contains((int) placed)))
+        .andExpect(jsonPath("$.content[0].label.state").value("OUTDATED"));
+    copiesIn("UNLABELLED", "NO_PATTERN")
+        .andExpect(jsonPath("$.page.totalElements").value(2))
+        .andExpect(jsonPath("$.content[*].id", contains((int) unlabelled, (int) none)));
+  }
+
+  @Test
   void aPatternThatWouldCollideWaitsOutdatedForAnAlternative() throws Exception {
     long quijote = book("{\"title\":\"Quijote\"}");
     long other = book("{\"title\":\"Hamlet\"}");
@@ -407,7 +437,8 @@ class LabelFlowTest extends IntegrationTestBase {
         .andExpect(status().isOk());
     pattern(other).andExpect(jsonPath("$.outdated").value(true));
     copyLabel(copy).andExpect(jsonPath("$.text").value("HAM / c.1"));
-    pending().andExpect(jsonPath("$").isEmpty());
+    // Listed by the pattern it keeps, though it cannot be marked placed until a refresh
+    copiesIn("UNLABELLED").andExpect(jsonPath("$.content[*].id", contains((int) copy)));
     markPlaced(copy, "HAM / c.1").andExpect(status().isBadRequest());
 
     refresh(other, null)
