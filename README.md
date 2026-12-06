@@ -127,7 +127,8 @@ que forma parte del tejuelo, los ejemplares ya etiquetados quedan marcados
 como desactualizados.
 
 El estado de cada ejemplar se calcula a partir de lo que tiene pegado:
-pendiente, al día o desactualizado. Las etiquetas de los ejemplares elegidos se
+pendiente, al día o desactualizado, y la lista de ejemplares se puede filtrar
+por ese estado para elegir cuáles etiquetar. Las etiquetas de los elegidos se
 imprimen en PDF, en hojas A4 de 24 tejuelos, y luego se marcan como colocadas.
 
 ### Préstamos

@@ -55,6 +55,11 @@ public class BookLabel extends BaseEntity {
   @Column(nullable = false)
   private String code;
 
+  // The text with LabelTextComposer.COPY_NUMBER_MARK for the copy number, kept with the parts so
+  // copies can be filtered by their label state in the database
+  @Column(nullable = false)
+  private String textTemplate;
+
   @Builder.Default
   @Column(nullable = false)
   private int revision = 1;

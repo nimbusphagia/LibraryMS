@@ -97,12 +97,6 @@ class LabelController {
     return labelService.getHistory(libraryId, bookId);
   }
 
-  // Copies to label or relabel
-  @GetMapping("/labels/pending")
-  List<CopyLabelResponse> pending(@PathVariable Long libraryId) {
-    return labelService.findPending(libraryId);
-  }
-
   // A sheet to print; nothing changes until its labels are marked placed
   @PostMapping(value = "/labels/sheet", produces = MediaType.APPLICATION_PDF_VALUE)
   ResponseEntity<byte[]> sheet(

@@ -17,7 +17,6 @@ import com.nimbusphagia.library.inventory.internal.dto.label.BookLabelRevisionRe
 import com.nimbusphagia.library.inventory.internal.dto.label.CopyLabelResponse;
 import com.nimbusphagia.library.inventory.internal.dto.label.LabelCustomizeRequest;
 import com.nimbusphagia.library.inventory.internal.dto.label.LabelImpact;
-import com.nimbusphagia.library.inventory.internal.dto.label.LabelState;
 import com.nimbusphagia.library.inventory.internal.dto.label.LabelSuggestion.MalagaOption;
 import com.nimbusphagia.library.inventory.internal.dto.label.LabelSuggestion.MalagaSource;
 import com.nimbusphagia.library.inventory.internal.dto.label.LabelSuggestion.PartSuggestion;
@@ -430,23 +429,6 @@ public class LabelService {
     return labelsOf(List.of(copy)).get(copyId);
   }
 
-  // Copies on the shelves to label or relabel, leaving out books whose pattern waits a refresh,
-  // since their text is about to change
-  @Transactional(readOnly = true)
-  public List<CopyLabelResponse> findPending(Long libraryId) {
-    Map<Long, BookLabel> patterns =
-        bookLabelRepository.findByLibraryId(libraryId).stream()
-            .filter(p -> !p.isOutdated())
-            .collect(Collectors.toMap(p -> p.getBook().getId(), p -> p));
-    return copyRepository
-        .findByLibraryIdAndStatusInOrderById(libraryId, CopyStatus.numberHolding())
-        .stream()
-        .filter(c -> patterns.containsKey(c.getBook().getId()))
-        .map(c -> CopyLabelResponse.of(c, patterns.get(c.getBook().getId())))
-        .filter(l -> l.state() == LabelState.UNLABELLED || l.state() == LabelState.OUTDATED)
-        .toList();
-  }
-
   @Transactional
   public List<CopyLabelResponse> markPlaced(
       Long libraryId, List<MarkPlacedRequest.Placed> placed, Long actorId) {
@@ -630,6 +612,8 @@ public class LabelService {
     pattern.setLayout(scheme.getLayout());
     pattern.setParts(parts);
     pattern.setCode(compose(scheme.getLayout(), parts, null));
+    pattern.setTextTemplate(
+        LabelTextComposer.template(scheme.getLayout(), BookLabel.values(parts)));
   }
 
   /**
