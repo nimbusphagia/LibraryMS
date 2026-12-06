@@ -17,10 +17,12 @@ import com.nimbusphagia.library.loan.internal.entity.Visitor;
 import com.nimbusphagia.library.loan.internal.entity.VisitorRole;
 import com.nimbusphagia.library.loan.internal.entity.VisitorStats;
 import com.nimbusphagia.library.loan.internal.repository.LoanMovementLineRepository;
+import com.nimbusphagia.library.loan.internal.repository.LoanMovementLineRepository.VisitorCopies;
 import com.nimbusphagia.library.loan.internal.repository.VisitorRepository;
 import com.nimbusphagia.library.loan.internal.repository.VisitorSpecifications;
 import com.nimbusphagia.library.loan.internal.repository.VisitorStatsRepository;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -73,16 +75,27 @@ public class VisitorService {
   }
 
   @Transactional(readOnly = true)
-  public Page<VisitorResponse> findAll(Long institutionId, VisitorFilter filter, Pageable pageable) {
+  // With a library, each one carries the copies ever lent to them there. Only this page's visitors,
+  // already the institution's, are counted, so another institution's library just counts none
+  public Page<VisitorResponse> findAll(
+      Long institutionId, VisitorFilter filter, Long loansLibraryId, Pageable pageable) {
     Page<Visitor> page =
         visitorRepository.findAll(VisitorSpecifications.from(institutionId, filter), pageable);
+    List<Long> ids = page.getContent().stream().map(Visitor::getId).toList();
     Map<Long, Reputation> reputations =
-        statsRepository
-            .findByInstitutionIdAndVisitorIdIn(
-                institutionId, page.getContent().stream().map(Visitor::getId).toList())
-            .stream()
+        statsRepository.findByInstitutionIdAndVisitorIdIn(institutionId, ids).stream()
             .collect(Collectors.toMap(VisitorStats::getVisitorId, VisitorStats::getReputation));
-    return page.map(v -> VisitorResponse.fromEntity(v, reputations.get(v.getId())));
+    Map<Long, Long> copies =
+        loansLibraryId == null || ids.isEmpty()
+            ? Map.of()
+            : lineRepository.countByVisitorInLibrary(loansLibraryId, ids).stream()
+                .collect(Collectors.toMap(VisitorCopies::getVisitorId, VisitorCopies::getCopies));
+    return page.map(
+        v ->
+            VisitorResponse.fromEntity(
+                v,
+                reputations.get(v.getId()),
+                loansLibraryId == null ? null : copies.getOrDefault(v.getId(), 0L)));
   }
 
   @Transactional(readOnly = true)

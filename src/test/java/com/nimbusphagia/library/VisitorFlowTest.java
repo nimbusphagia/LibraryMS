@@ -466,4 +466,30 @@ class VisitorFlowTest extends IntegrationTestBase {
         .andExpect(jsonPath("$.overdue").value(1))
         .andExpect(jsonPath("$.closed").value(1));
   }
+
+  @Test
+  void theListingCountsTheCopiesEverLentInTheAskedLibrary() throws Exception {
+    long role = role(institutionId);
+    String visitors = "/api/institutions/" + institutionId + "/visitors";
+    long ana = visitor(institutionId, role);
+    created(doPost(visitors, as("staff"), "{\"name\":\"Bea\",\"roleId\":" + role + "}"));
+    long main = library(institutionId);
+    long annex = library(institutionId, "Annex");
+    long loan = lendAll(main, ana, copy(main), copy(main));
+    resolveAll(main, loan, "RETURNED").andExpect(status().isOk());
+    lendAll(main, ana, copy(main));
+    lendAll(annex, ana, copy(annex));
+
+    // Returned or not, only the asked library's; without loans there, none
+    mockMvc
+        .perform(get(visitors).param("loansLibraryId", String.valueOf(main)).with(as("staff")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.content[0].name").value("Ana"))
+        .andExpect(jsonPath("$.content[0].loanedCopies").value(3))
+        .andExpect(jsonPath("$.content[1].loanedCopies").value(0));
+    // Without a library, no count
+    mockMvc
+        .perform(get(visitors).with(as("staff")))
+        .andExpect(jsonPath("$.content[0].loanedCopies").doesNotExist());
+  }
 }

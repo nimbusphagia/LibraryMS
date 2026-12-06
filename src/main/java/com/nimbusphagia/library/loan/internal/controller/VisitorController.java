@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -34,8 +35,10 @@ class VisitorController {
   Page<VisitorResponse> findAll(
       @PathVariable Long institutionId,
       VisitorFilter filter,
+      // Adds the copies ever lent to each of them in this library
+      @RequestParam(required = false) Long loansLibraryId,
       @PageableDefault(size = 20, sort = "name") Pageable pageable) {
-    return visitorService.findAll(institutionId, filter, pageable);
+    return visitorService.findAll(institutionId, filter, loansLibraryId, pageable);
   }
 
   // The whole filtered list, not just a page of it
