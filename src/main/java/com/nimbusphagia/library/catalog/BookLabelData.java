@@ -10,4 +10,6 @@ public record BookLabelData(
     String subcategoryCode,
     String deweyNumber,
     Integer collectionVolume,
-    Integer seriesVolume) {}
+    Integer seriesVolume,
+    // Not part of the label; travels with the title for listings
+    String isbn) {}

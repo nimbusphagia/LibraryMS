@@ -399,7 +399,9 @@ class LabelFlowTest extends IntegrationTestBase {
   @Test
   void copiesFilterByTheStateTheirLabelsShow() throws Exception {
     long novela = created("/api/categories", "{\"name\":\"Novela\",\"code\":\"NOV\"}");
-    long quijote = book("{\"title\":\"Quijote\",\"categoryId\":" + novela + "}");
+    long quijote =
+        book(
+            "{\"title\":\"Quijote\",\"isbn\":\"9780306406157\",\"categoryId\":" + novela + "}");
     long unpatterned = book("{\"title\":\"Ábaco\",\"categoryId\":" + novela + "}");
     long placed = copy(quijote);
     long unlabelled = copy(quijote);
@@ -407,7 +409,10 @@ class LabelFlowTest extends IntegrationTestBase {
     create(quijote, "staff", "{}");
     placeLabel(library, placed);
 
-    copiesIn("LABELLED").andExpect(jsonPath("$.content[*].id", contains((int) placed)));
+    copiesIn("LABELLED")
+        .andExpect(jsonPath("$.content[*].id", contains((int) placed)))
+        .andExpect(jsonPath("$.content[0].isbn").value("9780306406157"));
+    copiesIn("NO_PATTERN").andExpect(jsonPath("$.content[0].isbn").doesNotExist());
     copiesIn("UNLABELLED").andExpect(jsonPath("$.content[*].id", contains((int) unlabelled)));
     copiesIn("NO_PATTERN").andExpect(jsonPath("$.content[*].id", contains((int) none)));
     copiesIn("OUTDATED").andExpect(jsonPath("$.content").isEmpty());
