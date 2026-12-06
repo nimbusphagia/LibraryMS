@@ -49,7 +49,7 @@ public interface BookRepository
       """
       SELECT new com.nimbusphagia.library.catalog.BookLabelData(
           b.id, b.title, a.id, a.firstName, a.lastName, c.code, s.code, b.deweyNumber,
-          b.collectionVolume, b.seriesVolume)
+          b.collectionVolume, b.seriesVolume, b.isbn)
       FROM Book b
       LEFT JOIN b.author a
       LEFT JOIN b.category c
