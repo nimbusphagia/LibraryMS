@@ -5,6 +5,7 @@ import com.nimbusphagia.library.inventory.internal.dto.label.LabelState;
 import com.nimbusphagia.library.inventory.internal.entity.BookLabel;
 import com.nimbusphagia.library.inventory.internal.entity.Copy;
 import com.nimbusphagia.library.inventory.internal.util.LabelTextComposer;
+import com.nimbusphagia.library.shared.persistence.TextSearch;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
@@ -28,6 +29,13 @@ public final class CopySpecifications {
       if (f.shelfId() != null) predicates.add(cb.equal(root.get("shelf").get("id"), f.shelfId()));
       predicates.add(root.get("status").in(f.status()));
 
+      if (f.q() != null) {
+        String pattern = TextSearch.pattern(f.q());
+        predicates.add(
+            cb.or(
+                TextSearch.contains(cb, root.get("book").get("title"), pattern),
+                TextSearch.contains(cb, root.get("placedText"), pattern)));
+      }
       if (!f.labelState().isEmpty()) {
         predicates.add(labelState(root, query, cb, f.labelState()));
       }

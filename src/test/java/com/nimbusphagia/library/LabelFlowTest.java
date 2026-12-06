@@ -422,6 +422,19 @@ class LabelFlowTest extends IntegrationTestBase {
     copiesIn("UNLABELLED", "NO_PATTERN")
         .andExpect(jsonPath("$.page.totalElements").value(2))
         .andExpect(jsonPath("$.content[*].id", contains((int) unlabelled, (int) none)));
+
+    // Searched by title or stuck label, along with the state
+    String copies = "/api/libraries/" + library + "/copies";
+    mockMvc
+        .perform(get(copies).param("q", "abaco").with(as("staff")))
+        .andExpect(jsonPath("$.content[*].id", contains((int) none)));
+    mockMvc
+        .perform(get(copies).param("q", "nov / qui").with(as("staff")))
+        .andExpect(jsonPath("$.content[*].id", contains((int) placed)));
+    mockMvc
+        .perform(
+            get(copies).param("q", "quijote").param("labelState", "UNLABELLED").with(as("staff")))
+        .andExpect(jsonPath("$.content[*].id", contains((int) unlabelled)));
   }
 
   @Test
