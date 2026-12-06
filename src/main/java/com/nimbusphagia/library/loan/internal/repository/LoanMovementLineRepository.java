@@ -18,6 +18,23 @@ public interface LoanMovementLineRepository extends JpaRepository<LoanMovementLi
 
   boolean existsByMovementLoanedToIdAndResolvedAtIsNull(Long visitorId);
 
+  interface VisitorCopies {
+    Long getVisitorId();
+
+    long getCopies();
+  }
+
+  // Every copy ever lent to each of them in the library, resolved or not; those without any are left out
+  @Query(
+      """
+      SELECT l.movement.loanedTo.id AS visitorId, COUNT(l) AS copies
+      FROM LoanMovementLine l
+      WHERE l.movement.library.id = :libraryId AND l.movement.loanedTo.id IN :visitorIds
+      GROUP BY l.movement.loanedTo.id
+      """)
+  List<VisitorCopies> countByVisitorInLibrary(
+      @Param("libraryId") Long libraryId, @Param("visitorIds") Collection<Long> visitorIds);
+
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query(
       """
