@@ -2,6 +2,7 @@ package com.nimbusphagia.library.loan.internal.repository;
 
 import com.nimbusphagia.library.loan.internal.entity.LoanMovementLine;
 import jakarta.persistence.LockModeType;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -44,4 +45,21 @@ public interface LoanMovementLineRepository extends JpaRepository<LoanMovementLi
       """)
   List<LoanMovementLine> findByMovementIdAndIdInForUpdate(
       @Param("loanId") Long loanId, @Param("ids") Set<Long> ids);
+
+  // Copies resolved each day in the zone, within [from, to), whatever the outcome
+  @Query(
+      nativeQuery = true,
+      value =
+          """
+          SELECT CAST(l.resolved_at AT TIME ZONE :zone AS date) AS day, COUNT(*) AS count
+          FROM loan_movement_line l
+          JOIN loan_movement m ON m.id = l.loan_movement_id
+          WHERE m.library_id = :libraryId AND l.resolved_at >= :from AND l.resolved_at < :to
+          GROUP BY day
+          """)
+  List<DailyCount> countResolvedByDay(
+      @Param("libraryId") Long libraryId,
+      @Param("from") Instant from,
+      @Param("to") Instant to,
+      @Param("zone") String zone);
 }

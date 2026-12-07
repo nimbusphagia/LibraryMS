@@ -1,5 +1,8 @@
 package com.nimbusphagia.library.inventory;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -21,4 +24,8 @@ public interface InventoryApi {
 
   void registerLoanDiscard(
       Long libraryId, Map<Long, Long> loanLineByCopy, Long actorId, String notes);
+
+  // Days in the zone with any movement signed in [from, to), in order
+  List<DailyStockMovements> countMovementsByDay(
+      Long libraryId, Instant from, Instant to, ZoneId zone);
 }

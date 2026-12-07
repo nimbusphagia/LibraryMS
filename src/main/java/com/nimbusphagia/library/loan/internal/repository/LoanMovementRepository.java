@@ -1,6 +1,8 @@
 package com.nimbusphagia.library.loan.internal.repository;
 
 import com.nimbusphagia.library.loan.internal.entity.LoanMovement;
+import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -22,4 +24,20 @@ public interface LoanMovementRepository
       attributePaths = {"library", "loanedTo", "loanedTo.role", "loanedTo.grade", "loanedBy"})
   @Query("SELECT m FROM LoanMovement m WHERE m.id = :id")
   Optional<LoanMovement> findDetailedById(@Param("id") Long id);
+
+  // Loans registered each day in the zone, within [from, to)
+  @Query(
+      nativeQuery = true,
+      value =
+          """
+          SELECT CAST(created_at AT TIME ZONE :zone AS date) AS day, COUNT(*) AS count
+          FROM loan_movement
+          WHERE library_id = :libraryId AND created_at >= :from AND created_at < :to
+          GROUP BY day
+          """)
+  List<DailyCount> countByDay(
+      @Param("libraryId") Long libraryId,
+      @Param("from") Instant from,
+      @Param("to") Instant to,
+      @Param("zone") String zone);
 }

@@ -3,12 +3,16 @@ package com.nimbusphagia.library.inventory.internal.service;
 import com.nimbusphagia.library.exception.ErrorCodes;
 import com.nimbusphagia.library.exception.custom.BadRequestException;
 import com.nimbusphagia.library.exception.custom.ForbiddenException;
+import com.nimbusphagia.library.inventory.DailyStockMovements;
 import com.nimbusphagia.library.inventory.InventoryApi;
 import com.nimbusphagia.library.inventory.internal.dto.label.CopyLabelResponse;
 import com.nimbusphagia.library.inventory.internal.entity.Copy;
 import com.nimbusphagia.library.inventory.internal.entity.CopyStatus;
 import com.nimbusphagia.library.inventory.internal.entity.MovementReason;
 import com.nimbusphagia.library.inventory.internal.repository.CopyRepository;
+import com.nimbusphagia.library.inventory.internal.repository.StockMovementRepository;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class InventoryApiImpl implements InventoryApi {
   private final LibraryService libraryService;
   private final CopyRepository copyRepository;
+  private final StockMovementRepository stockMovementRepository;
   private final StockMovementService stockMovementService;
   private final CopyService copyService;
   private final LabelService labelService;
@@ -115,5 +120,14 @@ public class InventoryApiImpl implements InventoryApi {
       stockMovementService.registerLoanExit(
           libraryId, MovementReason.DAMAGE, loanLineByCopy, notes, actorId);
     }
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public List<DailyStockMovements> countMovementsByDay(
+      Long libraryId, Instant from, Instant to, ZoneId zone) {
+    return stockMovementRepository.countByDay(libraryId, from, to, zone.getId()).stream()
+        .map(d -> new DailyStockMovements(d.getDay(), d.getEntries(), d.getExits()))
+        .toList();
   }
 }
