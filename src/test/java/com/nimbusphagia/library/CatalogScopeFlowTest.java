@@ -186,9 +186,12 @@ class CatalogScopeFlowTest extends IntegrationTestBase {
 
     doGet(own("/books"), as("staff")).andExpect(jsonPath("$.content", hasSize(3)));
     doGet(own("/books?stocked=true"), as("staff")).andExpect(jsonPath("$.content", hasSize(2)));
-    doGet(own("/books?libraryId=" + main), as("staff"))
+    doGet(own("/books?stocked=true&libraryId=" + main), as("staff"))
         .andExpect(jsonPath("$.content", hasSize(1)))
         .andExpect(jsonPath("$.content[0].id").value(shared));
+    // A library alone only scopes the counts: books without copies there stay listed
+    doGet(own("/books?libraryId=" + main), as("staff"))
+        .andExpect(jsonPath("$.content", hasSize(3)));
     // Copies of another institution don't count
     doGet(other("/books?stocked=true"), as("other-librarian"))
         .andExpect(jsonPath("$.content", hasSize(0)));
