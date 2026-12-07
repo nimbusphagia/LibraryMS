@@ -97,7 +97,7 @@ public class BookService {
       Long institutionId, BookFilter filter, Pageable pageable) {
     Specification<Book> spec =
         access.<Book>in(institutionId, filter.scope()).and(BookSpecifications.from(filter));
-    if (Boolean.TRUE.equals(filter.stocked()) || filter.libraryId() != null) {
+    if (Boolean.TRUE.equals(filter.stocked())) {
       if (institutionId == null) {
         throw new BadRequestException("Only an institution's catalog can be filtered by stock");
       }
