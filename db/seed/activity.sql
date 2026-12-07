@@ -6,14 +6,14 @@
 --   docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/seed/activity.sql
 
 -- Same as in catalog.sql: lines joined with " / ", parts without a value skipped
-CREATE FUNCTION pg_temp.label_text(p_layout JSONB, p_parts JSONB, p_copy INT)
+CREATE FUNCTION pg_temp.label_text(p_layout JSONB, p_parts JSONB, p_copy TEXT)
 RETURNS TEXT LANGUAGE sql AS $$
   SELECT string_agg(text, ' / ' ORDER BY n)
   FROM (SELECT l.n, string_agg(coalesce(r.rule ->> 'prefix', '') || v.value,
                                coalesce(l.line ->> 'separator', '') ORDER BY r.n) AS text
         FROM jsonb_array_elements(p_layout -> 'lines') WITH ORDINALITY AS l (line, n)
         CROSS JOIN LATERAL jsonb_array_elements(l.line -> 'parts') WITH ORDINALITY AS r (rule, n)
-        CROSS JOIN LATERAL (SELECT CASE r.rule ->> 'part' WHEN 'COPY_NUMBER' THEN p_copy::TEXT
+        CROSS JOIN LATERAL (SELECT CASE r.rule ->> 'part' WHEN 'COPY_NUMBER' THEN p_copy
                                    ELSE p_parts -> (r.rule ->> 'part') ->> 'value' END) AS v (value)
         WHERE v.value IS NOT NULL
         GROUP BY l.n, l.line) AS lines;
@@ -120,6 +120,8 @@ RETURNS VOID LANGUAGE sql AS $$
     SET parts = jsonb_set(parts, ARRAY[p_part, 'value'], to_jsonb(p_value)),
         code = pg_temp.label_text(layout, jsonb_set(parts, ARRAY[p_part, 'value'], to_jsonb(p_value)),
                                   NULL),
+        text_template = pg_temp.label_text(layout, jsonb_set(parts, ARRAY[p_part, 'value'], to_jsonb(p_value)),
+                                           E'\x1F'),
         revision = revision + 1,
         updated_at = now() - make_interval(days => p_days_ago)
     WHERE book_id = p_book AND parts -> p_part ->> 'origin' = 'DERIVED'
@@ -302,7 +304,7 @@ BEGIN
   PERFORM pg_temp.follow(v_book, 'DEWEY', '398.20985', v_owner, 5);
 
   UPDATE copy c
-  SET placed_text = pg_temp.label_text(bl.layout, bl.parts, c.iteration),
+  SET placed_text = pg_temp.label_text(bl.layout, bl.parts, c.iteration::TEXT),
       placed_at = now() - INTERVAL '1 day', placed_by_id = v_sm_staff
   FROM book_label bl
   WHERE bl.library_id = c.library_id AND bl.book_id = c.book_id
@@ -331,5 +333,5 @@ BEGIN
      WHERE library_id IN (v_prim, v_sec, v_cen) AND damaged_at IS NOT NULL AND status = 'AVAILABLE'),
     (SELECT count(*) FROM copy c JOIN book_label bl ON bl.library_id = c.library_id AND bl.book_id = c.book_id
      WHERE c.library_id IN (v_prim, v_sec, v_cen) AND c.status IN ('AVAILABLE', 'ON_LOAN')
-       AND c.placed_text <> pg_temp.label_text(bl.layout, bl.parts, c.iteration));
+       AND c.placed_text <> pg_temp.label_text(bl.layout, bl.parts, c.iteration::TEXT));
 END $$;

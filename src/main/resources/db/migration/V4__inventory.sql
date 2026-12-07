@@ -21,9 +21,9 @@ CREATE UNIQUE INDEX uq_label_scheme_organization_name_lower
 INSERT INTO label_scheme (name, layout) VALUES
   ('Spring', '{"lines": [
      {"separator": "", "parts": [{"part": "CATEGORY", "required": false, "editable": true}]},
-     {"separator": "", "parts": [{"part": "TITLE", "required": true, "editable": true}]},
      {"separator": "", "parts": [{"part": "DEWEY", "required": false, "editable": true}]},
      {"separator": "", "parts": [{"part": "AUTHOR_MALAGA", "required": false, "editable": true}]},
+     {"separator": "", "parts": [{"part": "TITLE", "required": true, "editable": true}]},
      {"separator": "", "parts": [
        {"part": "COLLECTION_VOLUME", "required": false, "editable": false, "prefix": "v."}]},
      {"separator": "", "parts": [
