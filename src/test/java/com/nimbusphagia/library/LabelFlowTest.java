@@ -108,6 +108,12 @@ class LabelFlowTest extends IntegrationTestBase {
         get("/api/libraries/" + library + "/copies").param("labelState", states).with(as("staff")));
   }
 
+  // The library's copies counted by label state
+  private ResultActions labelSummary() throws Exception {
+    return mockMvc.perform(
+        get("/api/libraries/" + library + "/copies/label-summary").with(as("staff")));
+  }
+
   private ResultActions markPlaced(long copy, String text) throws Exception {
     return send(
         post("/api/libraries/" + library + "/labels/mark-placed"),
@@ -416,6 +422,12 @@ class LabelFlowTest extends IntegrationTestBase {
     copiesIn("UNLABELLED").andExpect(jsonPath("$.content[*].id", contains((int) unlabelled)));
     copiesIn("NO_PATTERN").andExpect(jsonPath("$.content[*].id", contains((int) none)));
     copiesIn("OUTDATED").andExpect(jsonPath("$.content").isEmpty());
+    labelSummary()
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.noPattern").value(1))
+        .andExpect(jsonPath("$.unlabelled").value(1))
+        .andExpect(jsonPath("$.labelled").value(1))
+        .andExpect(jsonPath("$.outdated").value(0));
 
     send(put("/api/categories/" + novela), as("admin"), "{\"name\":\"Novela\",\"code\":\"NAR\"}")
         .andExpect(status().isOk());
@@ -424,6 +436,9 @@ class LabelFlowTest extends IntegrationTestBase {
     copiesIn("OUTDATED")
         .andExpect(jsonPath("$.content[*].id", contains((int) placed)))
         .andExpect(jsonPath("$.content[0].label.state").value("OUTDATED"));
+    labelSummary()
+        .andExpect(jsonPath("$.labelled").value(0))
+        .andExpect(jsonPath("$.outdated").value(1));
     copiesIn("UNLABELLED", "NO_PATTERN")
         .andExpect(jsonPath("$.page.totalElements").value(2))
         .andExpect(jsonPath("$.content[*].id", contains((int) unlabelled, (int) none)));

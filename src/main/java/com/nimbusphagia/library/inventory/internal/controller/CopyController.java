@@ -6,6 +6,7 @@ import com.nimbusphagia.library.inventory.internal.dto.copy.CopyConditionRequest
 import com.nimbusphagia.library.inventory.internal.dto.copy.CopyFilter;
 import com.nimbusphagia.library.inventory.internal.dto.copy.CopyMoveRequest;
 import com.nimbusphagia.library.inventory.internal.dto.copy.CopyResponse;
+import com.nimbusphagia.library.inventory.internal.dto.label.LabelCountResponse;
 import com.nimbusphagia.library.inventory.internal.service.CopyService;
 import com.nimbusphagia.library.shared.security.LibrarianOnly;
 import com.nimbusphagia.library.shared.security.StaffOnly;
@@ -39,6 +40,12 @@ class CopyController {
               sort = {"book.id", "iteration"})
           Pageable pageable) {
     return copyService.findAll(libraryId, filter, pageable);
+  }
+
+  // The whole library's copies by label state, not just a page of them
+  @GetMapping("/label-summary")
+  LabelCountResponse summarizeLabels(@PathVariable Long libraryId) {
+    return copyService.summarizeLabels(libraryId);
   }
 
   @GetMapping("/{copyId}")
