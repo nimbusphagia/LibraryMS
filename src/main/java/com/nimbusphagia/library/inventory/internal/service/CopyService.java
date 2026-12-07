@@ -12,6 +12,8 @@ import com.nimbusphagia.library.inventory.internal.dto.copy.CopyFilter;
 import com.nimbusphagia.library.inventory.internal.dto.copy.CopyMoveRequest;
 import com.nimbusphagia.library.inventory.internal.dto.copy.CopyResponse;
 import com.nimbusphagia.library.inventory.internal.dto.label.CopyLabelResponse;
+import com.nimbusphagia.library.inventory.internal.dto.label.LabelCountResponse;
+import com.nimbusphagia.library.inventory.internal.dto.label.LabelState;
 import com.nimbusphagia.library.inventory.internal.entity.Copy;
 import com.nimbusphagia.library.inventory.internal.entity.CopyConditionEvent;
 import com.nimbusphagia.library.inventory.internal.entity.CopyConditionEventType;
@@ -54,6 +56,21 @@ public class CopyService {
   public Page<CopyResponse> findAll(Long libraryId, CopyFilter filter, Pageable pageable) {
     Page<Copy> page = copyRepository.findAll(CopySpecifications.from(libraryId, filter), pageable);
     return new PageImpl<>(toResponses(page.getContent()), pageable, page.getTotalElements());
+  }
+
+  // The whole library's copies by label state, each counted like the list filtered by it
+  @Transactional(readOnly = true)
+  public LabelCountResponse summarizeLabels(Long libraryId) {
+    return new LabelCountResponse(
+        countIn(libraryId, LabelState.NO_PATTERN),
+        countIn(libraryId, LabelState.UNLABELLED),
+        countIn(libraryId, LabelState.LABELLED),
+        countIn(libraryId, LabelState.OUTDATED));
+  }
+
+  private long countIn(Long libraryId, LabelState state) {
+    CopyFilter filter = new CopyFilter(null, null, null, Set.of(state), null);
+    return copyRepository.count(CopySpecifications.from(libraryId, filter));
   }
 
   @Transactional(readOnly = true)
