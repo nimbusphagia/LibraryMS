@@ -80,15 +80,16 @@ RETURNS TABLE (part TEXT, required BOOLEAN, ord BIGINT) LANGUAGE sql AS $$
   WHERE r.rule ->> 'part' <> 'COPY_NUMBER';
 $$;
 
--- Lines joined with " / ", parts without a value skipped; a null copy number gives the code
-CREATE FUNCTION pg_temp.label_text(p_layout JSONB, p_parts JSONB, p_copy INT)
+-- Lines joined with " / ", parts without a value skipped. A null copy number gives the code and
+-- the U+001F mark gives the text template.
+CREATE FUNCTION pg_temp.label_text(p_layout JSONB, p_parts JSONB, p_copy TEXT)
 RETURNS TEXT LANGUAGE sql AS $$
   SELECT string_agg(text, ' / ' ORDER BY n)
   FROM (SELECT l.n, string_agg(coalesce(r.rule ->> 'prefix', '') || v.value,
                                coalesce(l.line ->> 'separator', '') ORDER BY r.n) AS text
         FROM jsonb_array_elements(p_layout -> 'lines') WITH ORDINALITY AS l (line, n)
         CROSS JOIN LATERAL jsonb_array_elements(l.line -> 'parts') WITH ORDINALITY AS r (rule, n)
-        CROSS JOIN LATERAL (SELECT CASE r.rule ->> 'part' WHEN 'COPY_NUMBER' THEN p_copy::TEXT
+        CROSS JOIN LATERAL (SELECT CASE r.rule ->> 'part' WHEN 'COPY_NUMBER' THEN p_copy
                                    ELSE p_parts -> (r.rule ->> 'part') ->> 'value' END) AS v (value)
         WHERE v.value IS NOT NULL
         GROUP BY l.n, l.line) AS lines;
@@ -391,13 +392,14 @@ BEGIN
       END LOOP;
       CONTINUE WHEN v_code IS NULL;
 
-      INSERT INTO book_label (library_id, book_id, scheme_id, layout, parts, code)
-        VALUES (v_lib, v_book, v_scheme, v_layout, v_try, v_code)
+      INSERT INTO book_label (library_id, book_id, scheme_id, layout, parts, code, text_template)
+        VALUES (v_lib, v_book, v_scheme, v_layout, v_try, v_code,
+                pg_temp.label_text(v_layout, v_try, E'\x1F'))
         RETURNING id INTO v_label;
       INSERT INTO book_label_revision (book_label_id, revision_number, scheme_id, parts, code,
                                        changed_by_id, change_reason)
         VALUES (v_label, 1, v_scheme, v_try, v_code, v_librarian, 'Initial label');
-      UPDATE copy SET placed_text = pg_temp.label_text(v_layout, v_try, iteration),
+      UPDATE copy SET placed_text = pg_temp.label_text(v_layout, v_try, iteration::TEXT),
                       placed_at = now(), placed_by_id = v_librarian
       WHERE library_id = v_lib AND book_id = v_book;
     END LOOP;
