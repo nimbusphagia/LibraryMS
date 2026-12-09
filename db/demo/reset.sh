@@ -9,6 +9,16 @@ set -euo pipefail
 
 seed_dir="$(dirname "$0")/../seed"
 
+# Restoring empties the demo, so first make sure the seed can be loaded afterwards
+case "$DEMO_SEED_DATABASE_URL" in
+  postgresql://* | postgres://*) ;;
+  *)
+    echo "DEMO_SEED_DATABASE_URL must start with postgresql:// (not jdbc:)" >&2
+    exit 1
+    ;;
+esac
+psql "$DEMO_SEED_DATABASE_URL" -v ON_ERROR_STOP=1 -qtAc 'SELECT 1 FROM malaga_entry LIMIT 1' > /dev/null
+
 echo "Restoring the demo branch from the baseline"
 curl -fsS -X POST \
   "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches/$NEON_DEMO_BRANCH_ID/restore" \
