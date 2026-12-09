@@ -16,5 +16,8 @@ USER app
 
 COPY --from=build /workspace/target/*.jar app.jar
 
+# Leaves room for the rest of the process in small containers
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=70"
+
 EXPOSE 8080
 ENTRYPOINT ["java", "-jar", "app.jar"]

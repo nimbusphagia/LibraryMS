@@ -7,7 +7,9 @@ import com.nimbusphagia.library.account.internal.dto.LoginRequest;
 import com.nimbusphagia.library.account.internal.dto.PasswordChangeRequest;
 import com.nimbusphagia.library.account.internal.dto.RegistrationRequest;
 import com.nimbusphagia.library.account.internal.service.AccountService;
+import com.nimbusphagia.library.exception.ErrorCodes;
 import com.nimbusphagia.library.exception.custom.ResourceNotFoundException;
+import com.nimbusphagia.library.exception.custom.ServiceUnavailableException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
@@ -21,6 +23,8 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.context.SecurityContextHolderStrategy;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.session.SessionAuthenticationStrategy;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
@@ -38,6 +42,7 @@ class AuthController {
   private final AuthenticationManager authenticationManager;
   private final SessionAuthenticationStrategy sessionStrategy;
   private final AccountService accountService;
+  private final UserDetailsService userDetailsService;
   private final SecurityContextRepository contextRepository =
       new HttpSessionSecurityContextRepository();
   private final SecurityContextHolderStrategy holder =
@@ -45,6 +50,39 @@ class AuthController {
 
   @Value("${app.registration.open:false}")
   private boolean registrationOpen;
+
+  @Value("${app.demo.enabled:false}")
+  private boolean demoEnabled;
+
+  @Value("${app.demo.username:}")
+  private String demoUsername;
+
+  // The public demo signs every visitor in as one seeded account, with no password asked
+  @PostMapping("/demo")
+  AccountMeResponse demo(HttpServletRequest req, HttpServletResponse res) {
+    if (!demoEnabled) {
+      throw new ResourceNotFoundException("Resource not found");
+    }
+    // Missing while the nightly reset reloads the seed
+    AccountPrincipal principal;
+    try {
+      principal = (AccountPrincipal) userDetailsService.loadUserByUsername(demoUsername);
+    } catch (UsernameNotFoundException e) {
+      throw demoUnavailable();
+    }
+    if (!principal.isEnabled()) {
+      throw demoUnavailable();
+    }
+    principal.eraseCredentials();
+    Authentication auth =
+        UsernamePasswordAuthenticationToken.authenticated(
+            principal, null, principal.getAuthorities());
+
+    sessionStrategy.onAuthentication(auth, req, res);
+    saveContext(auth, req, res);
+
+    return AccountMeResponse.from(principal, demoEnabled);
+  }
 
   @PostMapping("/login")
   AccountMeResponse login(
@@ -56,12 +94,12 @@ class AuthController {
     sessionStrategy.onAuthentication(auth, req, res);
     saveContext(auth, req, res);
 
-    return AccountMeResponse.from((AccountPrincipal) auth.getPrincipal());
+    return AccountMeResponse.from((AccountPrincipal) auth.getPrincipal(), demoEnabled);
   }
 
   @GetMapping("/me")
   AccountMeResponse me(@AuthenticationPrincipal AccountPrincipal principal) {
-    return AccountMeResponse.from(principal);
+    return AccountMeResponse.from(principal, demoEnabled);
   }
 
   @PostMapping("/password")
@@ -79,7 +117,7 @@ class AuthController {
         UsernamePasswordAuthenticationToken.authenticated(updated, null, updated.getAuthorities()),
         req,
         res);
-    return AccountMeResponse.from(updated);
+    return AccountMeResponse.from(updated, demoEnabled);
   }
 
   @PostMapping("/register")
@@ -92,6 +130,11 @@ class AuthController {
   }
 
   // Helpers
+  private static ServiceUnavailableException demoUnavailable() {
+    return new ServiceUnavailableException(
+        ErrorCodes.DEMO_UNAVAILABLE, "The demo is being prepared, try again in a moment");
+  }
+
   private void saveContext(Authentication auth, HttpServletRequest req, HttpServletResponse res) {
     SecurityContext ctx = holder.createEmptyContext();
     ctx.setAuthentication(auth);

@@ -109,6 +109,19 @@ class AuthFlowTest extends IntegrationTestBase {
   }
 
   @Test
+  void demoEntryIsNotFoundOutsideTheDemo() throws Exception {
+    String token = anonymousCsrfToken();
+
+    mockMvc
+        .perform(
+            post("/api/auth/demo")
+                .cookie(new Cookie("XSRF-TOKEN", token))
+                .header("X-XSRF-TOKEN", token))
+        .andExpect(status().isNotFound());
+    login("admin", PASSWORD).andExpect(status().isOk()).andExpect(jsonPath("$.demo").value(false));
+  }
+
+  @Test
   void usernameIsCaseInsensitive() throws Exception {
     login("ADMIN", PASSWORD)
         .andExpect(status().isOk())
