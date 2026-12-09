@@ -211,9 +211,77 @@ Las cuentas son `sanmartin.bibliotecario`, `sanmartin.staff`,
 `password123`.
 
 `REGISTRATION_OPEN=true` permite que cualquiera cree su propia organización
-desde `/api/auth/register`. Solo se usa para la demo pública.
+desde `/api/auth/register`. Con el modo demo activo
+se rechaza igual.
 
 Las pruebas levantan su propia base PostgreSQL con Testcontainers, así que solo
 necesitan Docker en ejecución:
 
     ./mvnw test
+
+## Demo pública
+
+Con `DEMO_ENABLED=true` la app funciona como demo: cada visitante entra
+directamente como la cuenta `DEMO_USERNAME` (por defecto
+`sanmartin.bibliotecario`) desde `POST /api/auth/demo`, sin contraseña. Se
+rechazan con `403 DEMO_RESTRICTED` el inicio de sesión, el registro, el cambio
+de contraseña, la gestión de cuentas, la gestión de instituciones y crear,
+activar o desactivar bibliotecas. Cada dirección tiene un límite por minuto de
+peticiones (`DEMO_RATE_LIMIT_REQUESTS`, 180), de escrituras
+(`DEMO_RATE_LIMIT_WRITES`, 40) y de entradas a la demo
+(`DEMO_RATE_LIMIT_ENTRIES`, 5); al pasarlo responde `429 RATE_LIMITED`.
+
+La demo corre en Render (la API), Neon (la base) y Vercel (el front, que
+reenvía `/api/*` a Render para que las cookies sean del mismo sitio).
+
+### Base en Neon
+
+1. Crear un proyecto. En su rama principal, que queda como base limpia,
+   ejecutar el SQL de `db/init/01-roles.sh` reemplazando las variables, con el
+   rol dueño de la base. Si `ALTER SCHEMA ... OWNER TO migrator` falla por
+   permisos, antes `GRANT migrator TO <rol dueño>`.
+2. Apuntar la app a esa rama una vez (pasos de Render) para que Flyway cree el
+   esquema y se creen la organización y la cuenta owner.
+3. Crear una rama hija `demo` desde la principal, cambiar las URLs de Render a
+   la de `demo` y cargar `db/seed/catalog.sql` y `db/seed/activity.sql` en ella.
+   La rama principal no se vuelve a tocar.
+
+Las URLs JDBC usan la conexión directa (sin `-pooler`) y `?sslmode=require`.
+
+### API en Render
+
+Un Web Service desde este repositorio con el `Dockerfile`, en el plan gratuito,
+con estas variables:
+
+| Variable | Valor |
+|---|---|
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://<host de la rama demo>/<base>?sslmode=require` |
+| `SPRING_DATASOURCE_USERNAME` / `_PASSWORD` | `app_user` y su contraseña |
+| `SPRING_FLYWAY_USER` / `_PASSWORD` | `migrator` y su contraseña |
+| `OWNER_USERNAME` / `OWNER_PASSWORD` / `ORGANIZATION_NAME` | la cuenta owner |
+| `DEMO_ENABLED` | `true` |
+| `SESSION_COOKIE_SECURE` | `true` |
+| `SERVER_FORWARD_HEADERS_STRATEGY` | `framework`, para limitar por la dirección real del visitante |
+| `SPRINGDOC_API_DOCS_ENABLED` / `SPRINGDOC_SWAGGER_UI_ENABLED` | `false` |
+| `SPRING_SESSION_JDBC_CLEANUP_CRON` | `0 0 * * * *`, para que la limpieza de sesiones no mantenga despierta la base |
+| `JAVA_TOOL_OPTIONS` | `-XX:MaxRAMPercentage=70 -XX:+UseSerialGC -Xss512k` |
+
+El plan gratuito apaga el servicio tras 15 minutos sin tráfico. Para que no
+tarde en despertar, un monitor externo (UptimeRobot, cron-job.org) puede pedir
+`GET /api/auth/me` cada 10 minutos; responde 401 sin tocar la base.
+
+### Reseteo nocturno
+
+`.github/workflows/demo-reset.yml` ejecuta `db/demo/reset.sh` cada noche (y a
+mano desde Actions): vuelve la rama `demo` al estado de la rama principal,
+reinicia la API para que Flyway aplique migraciones nuevas y vuelve a cargar el
+seed, cuyas fechas se cuentan desde ese día. Necesita estos secrets del
+repositorio:
+
+| Secret | Valor |
+|---|---|
+| `NEON_API_KEY`, `NEON_PROJECT_ID` | API key y proyecto de Neon |
+| `NEON_BASELINE_BRANCH_ID`, `NEON_DEMO_BRANCH_ID` | ids de la rama principal y de `demo` |
+| `RENDER_API_KEY`, `RENDER_SERVICE_ID` | API key de Render e id del servicio |
+| `DEMO_API_URL` | URL pública de la API en Render |
+| `DEMO_SEED_DATABASE_URL` | `postgresql://migrator:<contraseña>@<host de demo>/<base>?sslmode=require` |

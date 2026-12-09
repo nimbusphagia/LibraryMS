@@ -1,0 +1,26 @@
+name: Demo reset
+
+# Every night, and by hand from the Actions tab
+on:
+  schedule:
+    # 03:00 in Lima
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+jobs:
+  reset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reset the demo
+        run: bash db/demo/reset.sh
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+          NEON_DEMO_BRANCH_ID: ${{ secrets.NEON_DEMO_BRANCH_ID }}
+          NEON_BASELINE_BRANCH_ID: ${{ secrets.NEON_BASELINE_BRANCH_ID }}
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_SERVICE_ID: ${{ secrets.RENDER_SERVICE_ID }}
+          DEMO_API_URL: ${{ secrets.DEMO_API_URL }}
+          DEMO_SEED_DATABASE_URL: ${{ secrets.DEMO_SEED_DATABASE_URL }}

@@ -16,6 +16,9 @@ public final class ErrorCodes {
   public static final String REQUIRES_LIBRARIAN = "REQUIRES_LIBRARIAN";
   public static final String REQUIRES_ADMIN = "REQUIRES_ADMIN";
   public static final String REQUIRES_OWNER = "REQUIRES_OWNER";
+  public static final String DEMO_RESTRICTED = "DEMO_RESTRICTED";
+  public static final String DEMO_UNAVAILABLE = "DEMO_UNAVAILABLE";
+  public static final String RATE_LIMITED = "RATE_LIMITED";
 
   public static final String OVERDUE_LOANS = "OVERDUE_LOANS";
   public static final String LOAN_LIMIT_EXCEEDED = "LOAN_LIMIT_EXCEEDED";

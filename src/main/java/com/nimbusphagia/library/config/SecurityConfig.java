@@ -5,7 +5,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -29,6 +31,7 @@ import org.springframework.security.web.authentication.session.SessionAuthentica
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfAuthenticationStrategy;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.savedrequest.NullRequestCache;
@@ -71,7 +74,14 @@ public class SecurityConfig {
   }
 
   @Bean
-  SecurityFilterChain filterChain(HttpSecurity http, CsrfTokenRepository csrfRepo)
+  SecurityFilterChain filterChain(
+      HttpSecurity http,
+      CsrfTokenRepository csrfRepo,
+      Clock clock,
+      @Value("${app.demo.enabled:false}") boolean demoEnabled,
+      @Value("${app.demo.rate-limit.requests:180}") int requestsPerMinute,
+      @Value("${app.demo.rate-limit.writes:40}") int writesPerMinute,
+      @Value("${app.demo.rate-limit.entries:5}") int demoEntriesPerMinute)
       throws Exception {
     CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
     csrfHandler.setCsrfRequestAttributeName(null);
@@ -84,7 +94,7 @@ public class SecurityConfig {
                     .permitAll()
                     .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
                     .permitAll()
-                    .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register")
+                    .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register", "/api/auth/demo")
                     .permitAll()
                     .requestMatchers("/api/**")
                     .authenticated()
@@ -119,6 +129,14 @@ public class SecurityConfig {
                                     ? "Missing or invalid CSRF token"
                                     : "Access denied")))
         .addFilterAfter(new MustChangePasswordFilter(), AuthorizationFilter.class);
+
+    if (demoEnabled) {
+      http.addFilterBefore(
+              new RateLimitFilter(
+                  clock, requestsPerMinute, writesPerMinute, demoEntriesPerMinute),
+              CsrfFilter.class)
+          .addFilterBefore(new DemoModeFilter(), CsrfFilter.class);
+    }
 
     return http.build();
   }
