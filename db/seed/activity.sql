@@ -1,7 +1,10 @@
 -- Test activity on top of catalog.sql: visitors, loans in every state (open, overdue, partly
 -- returned, returned on time and late, damaged, lost and discarded), visitors with loans in two
 -- libraries, incidents that put one visitor at risk, damaged copies still on the shelves and
--- labels left outdated by catalog changes. Runs once; a second run does nothing.
+-- labels left outdated by catalog changes. Around those stories, the rest of the school borrows
+-- on every school day of the last four months and a few copies leave the stock, so the activity
+-- charts have history. Dates count back from the day it runs. Runs once; a second run does
+-- nothing.
 --
 --   docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/seed/activity.sql
 
@@ -19,13 +22,22 @@ RETURNS TEXT LANGUAGE sql AS $$
         GROUP BY l.n, l.line) AS lines;
 $$;
 
--- A loan as LoanService makes it, p_days_ago days back: due at the end of the role's last day in
--- the institution's time zone, with undamaged copies no earlier loan still held by then
-CREATE FUNCTION pg_temp.lend(p_library BIGINT, p_visitor TEXT, p_by BIGINT, p_copies INT,
-                             p_days_ago INT)
+-- Same as in catalog.sql: a weekday p_days_ago back, at a school hour the salt picks
+CREATE FUNCTION pg_temp.school_time(p_zone TEXT, p_days_ago INT, p_salt TEXT)
+RETURNS TIMESTAMPTZ LANGUAGE sql AS $$
+  SELECT ((d - CASE extract(isodow FROM d) WHEN 6 THEN 1 WHEN 7 THEN 2 ELSE 0 END)
+          + TIME '08:00' + make_interval(mins => abs(hashtext(p_salt)) % 420)) AT TIME ZONE p_zone
+  FROM (SELECT (now() AT TIME ZONE p_zone)::DATE - p_days_ago AS d) AS x;
+$$;
+
+-- A loan as LoanService makes it at p_at: due at the end of the role's last day in the
+-- institution's time zone, with copies the library already had, undamaged, and that no loan or
+-- damage touched since. The check is stricter than needed, so loans can be added in any order.
+CREATE FUNCTION pg_temp.lend_at(p_library BIGINT, p_visitor TEXT, p_by BIGINT, p_copies INT,
+                                p_at TIMESTAMPTZ)
 RETURNS BIGINT LANGUAGE plpgsql AS $$
 DECLARE
-  v_at   TIMESTAMPTZ := now() - make_interval(days => p_days_ago);
+  v_at   TIMESTAMPTZ := p_at;
   v_loan BIGINT;
   v_lent INT;
 BEGIN
@@ -46,9 +58,12 @@ BEGIN
   SELECT v_loan, c.id, v_at, v_at
   FROM copy c
   WHERE c.library_id = p_library AND c.status = 'AVAILABLE' AND c.damaged_at IS NULL
+    AND c.created_at <= v_at
     AND NOT EXISTS (SELECT 1 FROM loan_movement_line ll
                     WHERE ll.copy_id = c.id AND coalesce(ll.resolved_at, 'infinity') > v_at)
-  ORDER BY md5(c.id || p_visitor)
+    AND NOT EXISTS (SELECT 1 FROM copy_condition_event e
+                    WHERE e.copy_id = c.id AND e.created_at > v_at)
+  ORDER BY md5(c.id || p_visitor || v_at)
   LIMIT p_copies;
   GET DIAGNOSTICS v_lent = ROW_COUNT;
   IF v_lent < p_copies THEN
@@ -60,20 +75,32 @@ BEGIN
   RETURN v_loan;
 END $$;
 
-CREATE FUNCTION pg_temp.damage(p_copy BIGINT, p_by BIGINT, p_reason TEXT, p_days_ago INT)
-RETURNS VOID LANGUAGE sql AS $$
-  UPDATE copy SET damaged_at = now() - make_interval(days => p_days_ago), damaged_by_id = p_by
-  WHERE id = p_copy;
-  INSERT INTO copy_condition_event (copy_id, type, actor_id, reason, created_at)
-    VALUES (p_copy, 'DAMAGED', p_by, p_reason, now() - make_interval(days => p_days_ago));
+CREATE FUNCTION pg_temp.lend(p_library BIGINT, p_visitor TEXT, p_by BIGINT, p_copies INT,
+                             p_days_ago INT)
+RETURNS BIGINT LANGUAGE sql AS $$
+  SELECT pg_temp.lend_at(p_library, p_visitor, p_by, p_copies,
+                         now() - make_interval(days => p_days_ago));
 $$;
 
--- Resolves the loan's lines in order as LoanResolutionService does, p_days_ago days back; a null
--- outcome leaves the line open. Lost and discarded copies leave the stock through an exit.
-CREATE FUNCTION pg_temp.settle(p_loan BIGINT, p_outcomes TEXT[], p_days_ago INT, p_by BIGINT)
+CREATE FUNCTION pg_temp.damage_at(p_copy BIGINT, p_by BIGINT, p_reason TEXT, p_at TIMESTAMPTZ)
+RETURNS VOID LANGUAGE sql AS $$
+  UPDATE copy SET damaged_at = p_at, damaged_by_id = p_by WHERE id = p_copy;
+  INSERT INTO copy_condition_event (copy_id, type, actor_id, reason, created_at)
+    VALUES (p_copy, 'DAMAGED', p_by, p_reason, p_at);
+$$;
+
+CREATE FUNCTION pg_temp.damage(p_copy BIGINT, p_by BIGINT, p_reason TEXT, p_days_ago INT)
+RETURNS VOID LANGUAGE sql AS $$
+  SELECT pg_temp.damage_at(p_copy, p_by, p_reason, now() - make_interval(days => p_days_ago));
+$$;
+
+-- Resolves the loan's lines in order as LoanResolutionService does, at p_at; a null outcome
+-- leaves the line open. Lost and discarded copies leave the stock through an exit.
+CREATE FUNCTION pg_temp.settle_at(p_loan BIGINT, p_outcomes TEXT[], p_at TIMESTAMPTZ,
+                                  p_by BIGINT)
 RETURNS VOID LANGUAGE plpgsql AS $$
 DECLARE
-  v_at   TIMESTAMPTZ := now() - make_interval(days => p_days_ago);
+  v_at   TIMESTAMPTZ := p_at;
   v_line RECORD;
   v_exit BIGINT;
 BEGIN
@@ -98,7 +125,7 @@ BEGIN
     WHERE id = v_line.copy_id;
 
     IF v_line.outcome = 'RETURNED_DAMAGED' THEN
-      PERFORM pg_temp.damage(v_line.copy_id, p_by, 'Devuelto con daños', p_days_ago);
+      PERFORM pg_temp.damage_at(v_line.copy_id, p_by, 'Devuelto con daños', v_at);
     ELSIF v_line.outcome IN ('LOST', 'DISCARDED') THEN
       INSERT INTO stock_movement (library_id, type, reason, signed_by_id, created_at)
         VALUES (v_line.library_id, 'EXIT',
@@ -109,6 +136,11 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+CREATE FUNCTION pg_temp.settle(p_loan BIGINT, p_outcomes TEXT[], p_days_ago INT, p_by BIGINT)
+RETURNS VOID LANGUAGE sql AS $$
+  SELECT pg_temp.settle_at(p_loan, p_outcomes, now() - make_interval(days => p_days_ago), p_by);
+$$;
 
 -- The automatic update LabelService makes when a book's data changes: patterns where the part is
 -- derived take the new value, and the copies keep the label stuck on them, now outdated
@@ -151,6 +183,28 @@ DECLARE
   v_loan     BIGINT;
   v_lib      BIGINT;
   v_by       BIGINT;
+  v_inst     BIGINT;
+  v_staff    BIGINT;
+  v_zone     TEXT;
+  v_level    TEXT;
+  v_story    TEXT[];
+  v_day      INT;
+  v_date     DATE;
+  v_at       TIMESTAMPTZ;
+  v_visitor  TEXT;
+  v_max_days INT;
+  v_copies   INT;
+  v_line     BIGINT;
+  v_n        INT;
+  v_roll     FLOAT;
+  v_outcome  TEXT;
+  v_after    INT;
+  v_back     DATE;
+  v_back_at  TIMESTAMPTZ;
+  v_outcomes TEXT[];
+  v_days     INT;
+  v_reason   TEXT;
+  v_movement BIGINT;
 BEGIN
   SELECT organization_id, id INTO v_org, v_owner FROM account WHERE role = 'OWNER' ORDER BY id LIMIT 1;
   SELECT id INTO v_inst1 FROM institution WHERE organization_id = v_org AND name = 'Colegio San Martín';
@@ -195,6 +249,42 @@ BEGIN
   JOIN institution i ON i.id = v.institution_id
   JOIN visitor_role r ON r.institution_id = i.id AND r.name = v.role
   LEFT JOIN school_grade g ON g.institution_id = i.id AND g.level = v.level AND g.grade = v.grade;
+
+  -- The visitors above have a story of their own; the everyday lending below leaves them out
+  SELECT array_agg(name) INTO v_story FROM visitor WHERE institution_id IN (v_inst1, v_inst2);
+
+  -- The rest of the school: students spread over every grade and six teachers per school, two of
+  -- the students already gone
+  INSERT INTO visitor (institution_id, name, role_id, grade_id, active)
+  SELECT x.institution_id, x.name, r.id, g.id, x.n NOT IN (17, 40)
+  FROM (
+    SELECT i.id AS institution_id, i.size, f.name || ' ' || s.name AS name,
+           row_number() OVER (PARTITION BY i.id ORDER BY md5(i.id || f.name || s.name)) AS n
+    FROM (VALUES (v_inst1, 56), (v_inst2, 36)) AS i (id, size)
+    CROSS JOIN unnest(ARRAY['Adriana', 'Alejandro', 'Andrea', 'Ángel', 'Antonella', 'Benjamín',
+                            'Bruno', 'Carla', 'Daniela', 'Emilia', 'Facundo', 'Fernanda',
+                            'Gabriel', 'Ian', 'Jimena', 'Josué', 'Julieta', 'Kevin', 'Leonardo',
+                            'Luana', 'Marcelo', 'María José', 'Martina', 'Nicolás', 'Paula',
+                            'Rodrigo', 'Samuel', 'Santiago', 'Ximena', 'Zoe']) AS f (name)
+    CROSS JOIN unnest(ARRAY['Aguilar', 'Benavides', 'Cárdenas', 'Cruz', 'Espinoza', 'García',
+                            'Guerrero', 'Huaman', 'Llanos', 'Mamani', 'Medina', 'Morales',
+                            'Ortiz', 'Pérez', 'Ramos', 'Ríos', 'Sánchez', 'Soto', 'Tello',
+                            'Villanueva', 'Zapata']) AS s (name)
+    WHERE f.name || ' ' || s.name <> ALL (v_story)
+  ) AS x
+  JOIN visitor_role r ON r.institution_id = x.institution_id
+                     AND r.name = CASE WHEN x.n > x.size - 6 THEN 'Teacher' ELSE 'Student' END
+  LEFT JOIN school_grade g
+    ON g.institution_id = x.institution_id AND x.n <= x.size - 6
+   AND g.level = CASE WHEN (x.n - 1) % 11 < 6 THEN 'PRIMARY' ELSE 'SECONDARY' END
+   AND g.grade = CASE WHEN (x.n - 1) % 11 < 6 THEN (x.n - 1) % 11 + 1 ELSE (x.n - 1) % 11 - 5 END
+  WHERE x.n <= x.size;
+
+  -- Registered when the year started
+  UPDATE visitor
+  SET created_at = pg_temp.school_time('America/Lima', 158, name),
+      updated_at = pg_temp.school_time('America/Lima', 158, name)
+  WHERE institution_id IN (v_inst1, v_inst2);
 
   -- Loans oldest first in each library, so a copy is never in two at once. Students keep a copy
   -- 7 days and teachers 10; staff lends, a librarian resolves the lost and discarded ones.
@@ -295,6 +385,154 @@ BEGIN
     INSERT INTO copy_condition_event (copy_id, type, actor_id, reason, created_at)
       VALUES (v_copy, 'REPAIRED', v_by, 'Lomo pegado', now() - INTERVAL '15 days');
   END LOOP;
+
+  -- Copies that left the stock on their own, signed by the librarian: missing at an inventory
+  -- count or too worn to keep. Only copies never lent nor damaged, so nothing touched them after.
+  FOR v_lib, v_by, v_zone IN
+    SELECT l.id, a.id, i.time_zone
+    FROM library l
+    JOIN institution i ON i.id = l.institution_id
+    JOIN account a ON a.institution_id = i.id AND a.role = 'LIBRARIAN'
+    WHERE l.id IN (v_prim, v_sec, v_cen)
+  LOOP
+    FOR v_n, v_days, v_reason IN
+      VALUES (1, 98, 'LOSS'), (2, 64, 'DISCARD'), (3, 37, 'LOSS'), (4, 15, 'DISCARD'),
+             (5, 6, 'DISCARD')
+    LOOP
+      v_at := pg_temp.school_time(v_zone, v_days, v_lib || ' exit ' || v_n);
+      v_copy := NULL;
+      SELECT id INTO v_copy FROM copy c
+      WHERE library_id = v_lib AND status = 'AVAILABLE' AND damaged_at IS NULL
+        AND created_at < v_at
+        AND NOT EXISTS (SELECT 1 FROM loan_movement_line WHERE copy_id = c.id)
+        AND NOT EXISTS (SELECT 1 FROM copy_condition_event WHERE copy_id = c.id)
+      ORDER BY md5(id || ' exit')
+      LIMIT 1;
+      CONTINUE WHEN v_copy IS NULL;
+
+      UPDATE copy SET status = CASE v_reason WHEN 'LOSS' THEN 'LOST' ELSE 'DISCARDED' END,
+                      updated_at = v_at
+      WHERE id = v_copy;
+      INSERT INTO stock_movement (library_id, type, reason, signed_by_id, notes, created_at)
+        VALUES (v_lib, 'EXIT', v_reason, v_by,
+                CASE v_reason WHEN 'LOSS' THEN 'No se encontró en el inventario'
+                              ELSE 'Muy deteriorado para seguir prestándose' END, v_at)
+        RETURNING id INTO v_movement;
+      INSERT INTO stock_movement_line (movement_id, copy_id, created_at)
+        VALUES (v_movement, v_copy, v_at);
+    END LOOP;
+  END LOOP;
+
+  -- Everyday lending over the last four months, oldest first so each loan finds the library as
+  -- it was. On school days each library lends a few times, to visitors of its level who could
+  -- borrow then: active, under the role's limit and with nothing overdue. Most copies come back
+  -- on time, some late, a few damaged, lost or discarded; the ones due back after today are still
+  -- out. Staff lends and receives, the librarian sometimes lends and resolves the losses.
+  -- A day's loans of every library go in the order they happened, since teachers borrow in
+  -- more than one library and the limits count them all.
+  PERFORM setseed(0.42);
+  FOR v_day IN REVERSE 120 .. 1 LOOP
+    FOR v_lib, v_inst, v_zone, v_staff, v_by, v_level, v_at IN
+      SELECT x.library_id, x.institution_id, x.time_zone, x.staff_id, x.librarian_id, x.level,
+             (x.day + TIME '08:00' + make_interval(mins => floor(random() * 420)::INT))
+               AT TIME ZONE x.time_zone AS at
+      FROM (SELECT l.id AS library_id, i.id AS institution_id, i.time_zone, s.id AS staff_id,
+                   a.id AS librarian_id, y.level, y.busy,
+                   (now() AT TIME ZONE i.time_zone)::DATE - v_day AS day
+            FROM (VALUES (v_prim, 'PRIMARY', 5), (v_sec, 'SECONDARY', 4), (v_cen, NULL, 4))
+                 AS y (library_id, level, busy)
+            JOIN library l ON l.id = y.library_id
+            JOIN institution i ON i.id = l.institution_id
+            JOIN account s ON s.institution_id = i.id AND s.role = 'STAFF'
+            JOIN account a ON a.institution_id = i.id AND a.role = 'LIBRARIAN') AS x
+      CROSS JOIN LATERAL generate_series(1, floor(random() * x.busy)::INT) AS g (n)
+      WHERE extract(isodow FROM x.day) <= 5
+      ORDER BY at
+    LOOP
+      v_date := (v_at AT TIME ZONE v_zone)::DATE;
+      v_copies := CASE WHEN random() < 0.3 THEN 2 ELSE 1 END;
+
+      -- Teachers have no grade and borrow in every library
+      v_visitor := NULL;
+      SELECT v.name, r.max_days INTO v_visitor, v_max_days
+      FROM visitor v
+      JOIN visitor_role r ON r.id = v.role_id
+      LEFT JOIN school_grade g ON g.id = v.grade_id
+      WHERE v.institution_id = v_inst AND v.active AND v.name <> ALL (v_story)
+        AND (v_level IS NULL OR g.level IS NULL OR g.level = v_level)
+        AND NOT EXISTS (
+              SELECT 1 FROM loan_movement m
+              JOIN loan_movement_line ll ON ll.loan_movement_id = m.id
+              WHERE m.loaned_to_id = v.id AND m.created_at <= v_at AND m.expires_by < v_at
+                AND coalesce(ll.resolved_at, 'infinity') > v_at)
+        AND (SELECT count(*) FROM loan_movement m
+             JOIN loan_movement_line ll ON ll.loan_movement_id = m.id
+             WHERE m.loaned_to_id = v.id AND m.created_at <= v_at
+               AND coalesce(ll.resolved_at, 'infinity') > v_at) + v_copies <= r.max_active_loans
+      ORDER BY random()
+      LIMIT 1;
+      CONTINUE WHEN v_visitor IS NULL;
+
+      BEGIN
+        v_loan := pg_temp.lend_at(v_lib, v_visitor,
+                                  CASE WHEN random() < 0.8 THEN v_staff ELSE v_by END,
+                                  v_copies, v_at);
+      EXCEPTION WHEN raise_exception THEN
+        CONTINUE;
+      END;
+
+      v_n := 0;
+      FOR v_line IN SELECT id FROM loan_movement_line WHERE loan_movement_id = v_loan ORDER BY id
+      LOOP
+        v_n := v_n + 1;
+        v_roll := random();
+        v_outcome := CASE WHEN v_roll < 0.025 THEN 'RETURNED_DAMAGED'
+                          WHEN v_roll < 0.04 THEN 'LOST'
+                          WHEN v_roll < 0.05 THEN 'DISCARDED'
+                          ELSE 'RETURNED' END;
+        v_after := CASE WHEN v_outcome = 'LOST' THEN v_max_days + 10 + floor(random() * 15)::INT
+                        WHEN random() < 0.18 THEN v_max_days + 1 + floor(random() * 8)::INT
+                        ELSE 1 + floor(random() * v_max_days)::INT END;
+        v_back := v_date + v_after;
+        v_back := v_back + CASE extract(isodow FROM v_back) WHEN 6 THEN 2 WHEN 7 THEN 1 ELSE 0 END;
+        v_back_at := (v_back + TIME '08:00' + make_interval(mins => floor(random() * 420)::INT))
+                       AT TIME ZONE v_zone;
+        CONTINUE WHEN v_back_at > now();
+
+        v_outcomes := array_fill(NULL::TEXT, ARRAY[v_copies]);
+        v_outcomes[v_n] := v_outcome;
+        PERFORM pg_temp.settle_at(v_loan, v_outcomes, v_back_at,
+                                  CASE WHEN v_outcome IN ('LOST', 'DISCARDED') THEN v_by
+                                       ELSE v_staff END);
+
+        -- Most copies that came back damaged were repaired a few days later
+        IF v_outcome = 'RETURNED_DAMAGED' AND random() < 0.75
+           AND v_back_at + INTERVAL '7 days' < now() THEN
+          SELECT copy_id INTO v_copy FROM loan_movement_line WHERE id = v_line;
+          UPDATE copy SET damaged_at = NULL, damaged_by_id = NULL WHERE id = v_copy;
+          INSERT INTO copy_condition_event (copy_id, type, actor_id, reason, created_at)
+            VALUES (v_copy, 'REPAIRED', v_by, 'Reparado en la biblioteca',
+                    v_back_at + make_interval(days => 2 + floor(random() * 5)::INT));
+        END IF;
+      END LOOP;
+    END LOOP;
+  END LOOP;
+
+  -- A few everyday incidents in the rest of the school
+  INSERT INTO visitor_incident (institution_id, visitor_id, type_id, library_id, recorded_by_id,
+                                notes, created_at)
+  SELECT v.institution_id, v.id, t.id,
+         CASE WHEN v.institution_id = v_inst1 THEN v_prim ELSE v_cen END,
+         CASE WHEN v.institution_id = v_inst1 THEN v_sm_lib ELSE v_sr_lib END,
+         n.notes, pg_temp.school_time('America/Lima', 5 + abs(hashtext(v.name)) % 90, v.name)
+  FROM (SELECT v.*, row_number() OVER (ORDER BY md5(v.name)) AS n
+        FROM visitor v
+        WHERE v.institution_id IN (v_inst1, v_inst2) AND v.active
+          AND v.name <> ALL (v_story)) AS v
+  JOIN visitor_incident_type t ON t.institution_id = v.institution_id
+                              AND t.name = 'Mal comportamiento en sala'
+  JOIN (VALUES (1, 'Conversaba en voz alta'), (2, NULL), (3, 'Comía en la sala'), (4, NULL),
+               (5, 'Rayó una mesa'), (6, NULL)) AS n (n, notes) ON n.n = v.n;
 
   -- Outdated labels: the team reclassified two shared books after their labels were stuck. Each
   -- pattern follows by itself, and one copy of Mitos in Secundaria has been relabelled since.

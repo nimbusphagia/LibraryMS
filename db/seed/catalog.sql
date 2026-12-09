@@ -1,8 +1,45 @@
 -- Test data: two institutions with their libraries, a librarian and a staff account for each,
--- a shared catalog, a few exclusive records and labelled copies on the shelves. Runs once
--- against a database where the app already created the owner; a second run does nothing.
+-- a shared catalog, a few exclusive records and labelled copies on the shelves. The copies
+-- arrived over the school year in purchases and donations, and the latest still wait for their
+-- label. Dates count back from the day it runs. Runs once against a database where the app
+-- already created the owner; a second run does nothing.
 --
 --   docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < db/seed/catalog.sql
+
+-- An ISBN-13 from its first twelve digits, with the check digit the app validates
+CREATE FUNCTION pg_temp.isbn13(p_digits TEXT) RETURNS TEXT LANGUAGE sql AS $$
+  SELECT d || (10 - sum(substr(d, i, 1)::INT * (1 + 2 * ((i + 1) % 2))) % 10) % 10
+  FROM (SELECT left(p_digits, 12) AS d) AS x CROSS JOIN generate_series(1, 12) AS i
+  GROUP BY d;
+$$;
+
+-- A weekday p_days_ago back in the zone, moved to the Friday before when it falls on a weekend,
+-- at a school hour the salt picks between 8:00 and 15:00
+CREATE FUNCTION pg_temp.school_time(p_zone TEXT, p_days_ago INT, p_salt TEXT)
+RETURNS TIMESTAMPTZ LANGUAGE sql AS $$
+  SELECT ((d - CASE extract(isodow FROM d) WHEN 6 THEN 1 WHEN 7 THEN 2 ELSE 0 END)
+          + TIME '08:00' + make_interval(mins => abs(hashtext(p_salt)) % 420)) AT TIME ZONE p_zone
+  FROM (SELECT (now() AT TIME ZONE p_zone)::DATE - p_days_ago AS d) AS x;
+$$;
+
+-- MalagaLookup's normalization, sortable byte by byte: a space before any letter, ñ after n
+CREATE FUNCTION pg_temp.malaga_key(p_text TEXT) RETURNS TEXT LANGUAGE sql AS $$
+  SELECT trim(regexp_replace(regexp_replace(regexp_replace(replace(
+           regexp_replace(normalize(replace(lower(p_text), 'ñ', '~'), NFD), '[̀-ͯ]', '', 'g'),
+           '~', 'n~'), '[''’]', '', 'g'), '[^a-z~ ]', ' ', 'g'), ' +', ' ', 'g'));
+$$;
+
+-- The first code MalagaLookup suggests: the greatest entry of the block not after the name
+CREATE FUNCTION pg_temp.malaga(p_name TEXT) RETURNS TEXT LANGUAGE sql AS $$
+  SELECT b.letter || m.number
+  FROM (SELECT key, CASE WHEN key LIKE 'ch%' THEN 'Ch' WHEN key LIKE 'll%' THEN 'Ll'
+                         ELSE upper(left(key, 1)) END AS letter
+        FROM (SELECT pg_temp.malaga_key(p_name) AS key) AS k) AS b
+  JOIN malaga_entry m ON m.letter = b.letter
+                     AND pg_temp.malaga_key(m.entry) COLLATE "C" <= b.key COLLATE "C"
+  ORDER BY pg_temp.malaga_key(m.entry) COLLATE "C" DESC, m.id
+  LIMIT 1;
+$$;
 
 -- The label functions mirror LabelDeriver and LabelTextComposer, so the seeded labels are the
 -- ones the app would create and a recomposition leaves them as they are.
@@ -114,7 +151,13 @@ DECLARE
   v_try       JSONB;
   v_code      TEXT;
   v_label     BIGINT;
-  -- The first code the table suggests for each author, picked by hand as a librarian would
+  v_at        TIMESTAMPTZ;
+  v_first     BOOLEAN;
+  v_table     TEXT;
+  -- When the school year started: the institutions, the catalog and the first purchase
+  v_start     TIMESTAMPTZ := pg_temp.school_time('America/Lima', 160, 'start');
+  -- The first code the table suggests for each author, picked by hand as a librarian would; the
+  -- authors added later take it from pg_temp.malaga
   v_malaga    JSONB := '{"Lewis": "L54", "Rowling": "R87", "Quino": "Q7", "García Lorca": "G25",
     "Conan Doyle": "C74", "de Saint-Exupéry": "D45", "Christie": "Ch84", "Neruda": "N44",
     "Vargas Llosa": "V28", "Huxley": "H97", "Bradbury": "B81", "Borges": "B74",
@@ -169,10 +212,14 @@ BEGIN
     (v_inst1, 'Biblioteca Secundaria', v_spring),
     (v_inst2, 'Biblioteca Central', v_native);
 
+  -- Secundaria has no children's books, so no shelf for them
   INSERT INTO shelf (library_id, name, is_default)
   SELECT l.id, s.name, s.name = 'General'
-  FROM library l CROSS JOIN (VALUES ('General'), ('Narrativa'), ('Referencia')) AS s (name)
-  WHERE l.institution_id IN (v_inst1, v_inst2);
+  FROM library l
+  CROSS JOIN (VALUES ('General'), ('Narrativa'), ('Infantil'), ('Poesía y teatro'),
+                     ('Historietas'), ('Informativos'), ('Consulta')) AS s (name)
+  WHERE l.institution_id IN (v_inst1, v_inst2)
+    AND NOT (l.name = 'Biblioteca Secundaria' AND s.name = 'Infantil');
 
   -- Shared catalog
   INSERT INTO author (organization_id, first_name, last_name) VALUES
@@ -198,15 +245,45 @@ BEGIN
     (v_org, 'Quentin', 'Blake'),
     (v_org, 'Stephen', 'Hawking'),
     (v_org, 'Carl', 'Sagan'),
-    (v_org, 'Quino', NULL);
+    (v_org, 'Quino', NULL),
+    (v_org, 'Ricardo', 'Palma'),
+    (v_org, 'Abraham', 'Valdelomar'),
+    (v_org, 'Ciro', 'Alegría'),
+    (v_org, 'Isabel', 'Allende'),
+    (v_org, 'Gabriela', 'Mistral'),
+    (v_org, 'Horacio', 'Quiroga'),
+    (v_org, 'Mario', 'Benedetti'),
+    (v_org, 'Laura', 'Esquivel'),
+    (v_org, 'Juan', 'Rulfo'),
+    (v_org, 'Rubén', 'Darío'),
+    (v_org, 'Eduardo', 'Galeano'),
+    (v_org, 'María Elena', 'Walsh'),
+    (v_org, 'Michael', 'Ende'),
+    (v_org, 'J. R. R.', 'Tolkien'),
+    (v_org, 'Lewis', 'Carroll'),
+    (v_org, 'Mark', 'Twain'),
+    (v_org, 'Robert Louis', 'Stevenson'),
+    (v_org, 'Jack', 'London'),
+    (v_org, 'Mary', 'Shelley'),
+    (v_org, 'George', 'Orwell'),
+    (v_org, 'Franz', 'Kafka'),
+    (v_org, 'William', 'Shakespeare'),
+    (v_org, 'Ana', 'Frank'),
+    (v_org, 'Jostein', 'Gaarder'),
+    (v_org, 'Yuval Noah', 'Harari'),
+    (v_org, 'Charles', 'Darwin'),
+    (v_org, 'Isaac', 'Asimov');
 
   INSERT INTO publisher (organization_id, name) VALUES
     (v_org, 'Alfaguara'), (v_org, 'Salamandra'), (v_org, 'SM'), (v_org, 'Norma'),
-    (v_org, 'Planeta'), (v_org, 'Debolsillo'), (v_org, 'Lumen'), (v_org, 'Crítica');
+    (v_org, 'Planeta'), (v_org, 'Debolsillo'), (v_org, 'Lumen'), (v_org, 'Crítica'),
+    (v_org, 'Minotauro'), (v_org, 'Siruela'), (v_org, 'Debate'), (v_org, 'Siglo XXI'),
+    (v_org, 'Espasa');
 
   INSERT INTO collection (organization_id, name, code, publisher_id)
   SELECT v_org, c.name, c.code, p.id
   FROM (VALUES ('Alfaguara Infantil', 'AI', 'Alfaguara'),
+               ('El Barco de Vapor', 'BV', 'SM'),
                ('Clásicos', NULL, 'Debolsillo')) AS c (name, code, publisher)
   JOIN publisher p ON p.organization_id = v_org AND p.institution_id IS NULL AND p.name = c.publisher;
 
@@ -220,14 +297,16 @@ BEGIN
 
   INSERT INTO category (organization_id, name, code) VALUES
     (v_org, 'Narrativa', 'NAR'), (v_org, 'Poesía', 'POE'), (v_org, 'Teatro', 'TEA'),
-    (v_org, 'Informativo', 'INF'), (v_org, 'Historieta', 'HIS');
+    (v_org, 'Informativo', 'INF'), (v_org, 'Historieta', 'HIS'), (v_org, 'Consulta', 'CON');
 
   INSERT INTO subcategory (organization_id, name, code, category_id)
   SELECT v_org, s.name, s.code, c.id
   FROM (VALUES ('Realista', 'REA', 'NAR'), ('Fantasía', 'FAN', 'NAR'),
                ('Ciencia ficción', 'CF', 'NAR'), ('Aventura', 'AVE', 'NAR'),
                ('Policial', 'POL', 'NAR'), ('Mitos y leyendas', 'MIT', 'NAR'),
-               ('Ciencias', 'CIE', 'INF'), ('Humor', 'HUM', 'HIS')) AS s (name, code, category)
+               ('Ciencias', 'CIE', 'INF'), ('Historia', 'HST', 'INF'),
+               ('Biografía', 'BIO', 'INF'), ('Humor', 'HUM', 'HIS'),
+               ('Diccionarios', 'DIC', 'CON'), ('Atlas', 'ATL', 'CON')) AS s (name, code, category)
   JOIN category c ON c.organization_id = v_org AND c.institution_id IS NULL AND c.code = s.category;
 
   INSERT INTO tag (organization_id, name) VALUES
@@ -239,7 +318,7 @@ BEGIN
                     category_id, subcategory_id, dewey_number, country, publication_year,
                     page_count, isbn)
   SELECT v_org, b.title, a.id, p.id, co.id, b.collection_volume, se.id, b.series_volume,
-         c.id, sc.id, b.dewey, b.country, b.year, b.pages, b.isbn
+         c.id, sc.id, b.dewey, b.country, b.year, b.pages, pg_temp.isbn13(b.isbn)
   FROM (VALUES
     ('Cien años de soledad', 'García Márquez', 'Debolsillo', 'Clásicos', NULL, NULL, NULL, 'NAR', 'REA', '863', 'CO', 1967, 471, '9788497591539'),
     ('El coronel no tiene quien le escriba', 'García Márquez', 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'CO', 1961, 104, '9788497570725'),
@@ -268,9 +347,46 @@ BEGIN
     ('Charlie y la fábrica de chocolate', 'Dahl', 'Alfaguara', 'Alfaguara Infantil', 2, NULL, NULL, 'NAR', 'FAN', '823', 'GB', 1964, 192, '9788420492094'),
     ('Breve historia del tiempo', 'Hawking', 'Crítica', NULL, NULL, NULL, NULL, 'INF', 'CIE', '523.1', 'GB', 1988, 256, '9788498471281'),
     ('Cosmos', 'Sagan', 'Planeta', NULL, NULL, NULL, NULL, 'INF', 'CIE', '520', 'US', 1980, 384, '9788408050476'),
-    ('Mitos y leyendas del Perú', NULL, 'Norma', NULL, NULL, NULL, NULL, 'NAR', 'MIT', '398.2', 'PE', 2005, 144, NULL),
+    ('Mitos y leyendas del Perú', NULL, 'Norma', NULL, NULL, NULL, NULL, 'NAR', 'MIT', '398.2', 'PE', 2005, 144, '978958045210'),
     ('Toda Mafalda 1', 'Quino', 'Lumen', NULL, NULL, 'Mafalda', 1, 'HIS', 'HUM', '741.5', 'AR', 1966, 64, '9788426429667'),
-    ('Toda Mafalda 2', 'Quino', 'Lumen', NULL, NULL, 'Mafalda', 2, 'HIS', 'HUM', '741.5', 'AR', 1967, 64, '9788426408853')
+    ('Toda Mafalda 2', 'Quino', 'Lumen', NULL, NULL, 'Mafalda', 2, 'HIS', 'HUM', '741.5', 'AR', 1967, 64, '9788426408853'),
+    ('Toda Mafalda 3', 'Quino', 'Lumen', NULL, NULL, 'Mafalda', 3, 'HIS', 'HUM', '741.5', 'AR', 1968, 64, '978842640912'),
+    ('Harry Potter y el cáliz de fuego', 'Rowling', 'Salamandra', NULL, NULL, 'Harry Potter', 4, 'NAR', 'FAN', '823', 'GB', 2000, 640, '978847888445'),
+    ('La travesía del Viajero del Alba', 'Lewis', 'Planeta', NULL, NULL, 'Las crónicas de Narnia', 3, 'NAR', 'FAN', '823', 'GB', 1952, 256, '978840802103'),
+    ('La silla de plata', 'Lewis', 'Planeta', NULL, NULL, 'Las crónicas de Narnia', 4, 'NAR', 'FAN', '823', 'GB', 1953, 240, '978840802104'),
+    ('Tradiciones peruanas', 'Palma', 'Planeta', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'PE', 1872, 320, '978612319011'),
+    ('El caballero Carmelo', 'Valdelomar', 'SM', 'El Barco de Vapor', 1, NULL, NULL, 'NAR', 'REA', '863', 'PE', 1918, 96, '978612475201'),
+    ('Paco Yunque', 'Vallejo', 'SM', 'El Barco de Vapor', 2, NULL, NULL, 'NAR', 'REA', '863', 'PE', 1931, 48, '978612475202'),
+    ('Cuentos de la selva', 'Quiroga', 'SM', 'El Barco de Vapor', 3, NULL, NULL, 'NAR', 'AVE', '863', 'UY', 1918, 112, '978612475203'),
+    ('Alicia en el país de las maravillas', 'Carroll', 'SM', 'El Barco de Vapor', 4, NULL, NULL, 'NAR', 'FAN', '823', 'GB', 1865, 176, '978612475204'),
+    ('Momo', 'Ende', 'Alfaguara', 'Alfaguara Infantil', 3, NULL, NULL, 'NAR', 'FAN', '833', 'DE', 1973, 304, '978842041295'),
+    ('Tutú Marambá', 'Walsh', 'Alfaguara', 'Alfaguara Infantil', 4, NULL, NULL, 'POE', NULL, '861', 'AR', 1960, 96, '978842041296'),
+    ('El mundo es ancho y ajeno', 'Alegría', 'Alfaguara', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'PE', 1941, 560, '978842044101'),
+    ('La casa de los espíritus', 'Allende', 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'CL', 1982, 496, '978849759220'),
+    ('Desolación', 'Mistral', 'Lumen', NULL, NULL, NULL, NULL, 'POE', NULL, '861', 'CL', 1922, 176, '978842640105'),
+    ('La tregua', 'Benedetti', 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'UY', 1960, 192, '978849759221'),
+    ('Como agua para chocolate', 'Esquivel', 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'MX', 1989, 256, '978849759222'),
+    ('Pedro Páramo', 'Rulfo', 'Alfaguara', NULL, NULL, NULL, NULL, 'NAR', 'REA', '863', 'MX', 1955, 128, '978842044102'),
+    ('Azul', 'Darío', 'Planeta', NULL, NULL, NULL, NULL, 'POE', NULL, '861', 'NI', 1888, 200, '978840804501'),
+    ('La historia interminable', 'Ende', 'Alfaguara', NULL, NULL, NULL, NULL, 'NAR', 'FAN', '833', 'DE', 1979, 496, '978842044103'),
+    ('El hobbit', 'Tolkien', 'Minotauro', NULL, NULL, NULL, NULL, 'NAR', 'FAN', '823', 'GB', 1937, 320, '978844500001'),
+    ('Las aventuras de Tom Sawyer', 'Twain', 'SM', NULL, NULL, NULL, NULL, 'NAR', 'AVE', '813', 'US', 1876, 288, '978846755801'),
+    ('La isla del tesoro', 'Stevenson', 'SM', NULL, NULL, NULL, NULL, 'NAR', 'AVE', '823', 'GB', 1883, 272, '978846755802'),
+    ('La llamada de lo salvaje', 'London', 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'AVE', '813', 'US', 1903, 160, '978849759223'),
+    ('Frankenstein', 'Shelley', 'Debolsillo', 'Clásicos', NULL, NULL, NULL, 'NAR', 'CF', '823', 'GB', 1818, 304, '978849759224'),
+    ('1984', 'Orwell', 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'CF', '823', 'GB', 1949, 352, '978849759225'),
+    ('Rebelión en la granja', 'Orwell', 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'REA', '823', 'GB', 1945, 144, '978849759226'),
+    ('Yo, robot', 'Asimov', 'Debolsillo', NULL, NULL, NULL, NULL, 'NAR', 'CF', '813', 'US', 1950, 304, '978849759227'),
+    ('La metamorfosis', 'Kafka', 'Debolsillo', 'Clásicos', NULL, NULL, NULL, 'NAR', 'REA', '833', 'CZ', 1915, 96, '978849759228'),
+    ('El mundo de Sofía', 'Gaarder', 'Siruela', NULL, NULL, NULL, NULL, 'NAR', 'REA', '839.8', 'NO', 1991, 640, '978847844001'),
+    ('Romeo y Julieta', 'Shakespeare', 'Debolsillo', 'Clásicos', NULL, NULL, NULL, 'TEA', NULL, '822', 'GB', 1597, 160, '978849759229'),
+    ('La casa de Bernarda Alba', 'García Lorca', 'Planeta', NULL, NULL, NULL, NULL, 'TEA', NULL, '862', 'ES', 1945, 128, '978840802506'),
+    ('El diario de Ana Frank', 'Frank', 'Debolsillo', NULL, NULL, NULL, NULL, 'INF', 'BIO', '940.53', 'NL', 1947, 384, '978849759230'),
+    ('Las venas abiertas de América Latina', 'Galeano', 'Siglo XXI', NULL, NULL, NULL, NULL, 'INF', 'HST', '980', 'UY', 1971, 400, '978968230001'),
+    ('Sapiens. De animales a dioses', 'Harari', 'Debate', NULL, NULL, NULL, NULL, 'INF', 'HST', '909', 'IL', 2011, 496, '978849992001'),
+    ('El origen de las especies', 'Darwin', 'Crítica', NULL, NULL, NULL, NULL, 'INF', 'CIE', '576.8', 'GB', 1859, 512, '978849847101'),
+    ('Diccionario de la lengua española', NULL, 'Espasa', NULL, NULL, NULL, NULL, 'CON', 'DIC', '463', 'ES', 2014, 2400, '978846704189'),
+    ('Atlas universal y del Perú', NULL, 'Norma', NULL, NULL, NULL, NULL, 'CON', 'ATL', '912', 'PE', 2020, 128, '978958045330')
   ) AS b (title, author, publisher, collection, collection_volume, series,
           series_volume, category, subcategory, dewey, country, year, pages, isbn)
   LEFT JOIN author a ON a.organization_id = v_org AND a.institution_id IS NULL
@@ -288,10 +404,14 @@ BEGIN
   FROM book b
   JOIN tag t ON t.organization_id = v_org AND t.institution_id IS NULL
   WHERE b.organization_id = v_org
-    AND ((t.name = 'Plan lector' AND b.title IN ('Los ríos profundos', 'El principito', 'Matilda', 'La ciudad y los perros'))
+    AND ((t.name = 'Plan lector' AND b.title IN ('Los ríos profundos', 'El principito', 'Matilda',
+                                                 'La ciudad y los perros', 'Paco Yunque',
+                                                 'El caballero Carmelo', 'Tradiciones peruanas',
+                                                 'Rebelión en la granja', 'El diario de Ana Frank'))
       OR (t.name = 'Clásico' AND b.publication_year < 1950)
       OR (t.name = 'Premio Nobel' AND b.author_id IN (
-            SELECT id FROM author WHERE last_name IN ('García Márquez', 'Vargas Llosa', 'Neruda', 'Hemingway'))));
+            SELECT id FROM author WHERE last_name IN ('García Márquez', 'Vargas Llosa', 'Neruda',
+                                                      'Hemingway', 'Mistral'))));
 
   -- Exclusive to Colegio San Martín: its own publisher and books, built on shared records
   INSERT INTO publisher (organization_id, institution_id, name)
@@ -301,11 +421,13 @@ BEGIN
 
   INSERT INTO book (organization_id, institution_id, title, author_id, publisher_id,
                     category_id, subcategory_id, dewey_number, country, publication_year,
-                    page_count)
-  SELECT v_org, v_inst1, b.title, a.id, p.id, c.id, sc.id, b.dewey, 'PE', b.year, b.pages
-  FROM (VALUES ('Cuentos de la promoción 2025', NULL, 'REA', '863', 2025, 88),
-               ('Leyendas de nuestro barrio', 'Huamán', 'MIT', '398.2', 2024, 72))
-       AS b (title, author, subcategory, dewey, year, pages)
+                    page_count, isbn)
+  SELECT v_org, v_inst1, b.title, a.id, p.id, c.id, sc.id, b.dewey, 'PE', b.year, b.pages,
+         pg_temp.isbn13(b.isbn)
+  FROM (VALUES ('Cuentos de la promoción 2025', NULL, 'REA', '863', 2025, 88, '978612400101'),
+               ('Leyendas de nuestro barrio', 'Huamán', 'MIT', '398.2', 2024, 72, '978612400102'),
+               ('Relatos del Rímac', 'Huamán', 'REA', '863', 2023, 104, '978612400103'))
+       AS b (title, author, subcategory, dewey, year, pages, isbn)
   JOIN publisher p ON p.institution_id = v_inst1 AND p.name = 'Ediciones San Martín'
   JOIN category c ON c.organization_id = v_org AND c.institution_id IS NULL AND c.code = 'NAR'
   JOIN subcategory sc ON sc.category_id = c.id AND sc.code = b.subcategory
@@ -322,32 +444,62 @@ BEGIN
   WHERE b.organization_id = v_org
     AND b.title IN ('Matilda', 'Charlie y la fábrica de chocolate');
 
-  -- Copies, unlabeled, each library under one signed purchase entry. Informative books go to
-  -- Referencia, narrative to Narrativa, the rest to the default shelf.
-  FOR v_lib IN SELECT id FROM library WHERE institution_id IN (v_inst1, v_inst2) ORDER BY id LOOP
-    INSERT INTO stock_movement (library_id, type, reason, signed_by_id, notes)
-      VALUES (v_lib, 'ENTRY', 'PURCHASE', v_owner, 'Datos de prueba')
-      RETURNING id INTO v_movement;
-
-    INSERT INTO copy (library_id, book_id, shelf_id, iteration)
-    SELECT l.id, b.id, s.id, n
+  -- Copies, unlabeled, on the shelf for their kind of book. Each arrives in one of the library's
+  -- batches: most with the purchase at the start of the year, the rest in later purchases and
+  -- donations. A copy's number follows the order its book's copies arrived in.
+  INSERT INTO copy (library_id, book_id, shelf_id, iteration, created_at, updated_at)
+  SELECT library_id, book_id, shelf_id,
+         row_number() OVER (PARTITION BY library_id, book_id ORDER BY arrived, n), arrived, arrived
+  FROM (
+    SELECT l.id AS library_id, b.id AS book_id, s.id AS shelf_id, n,
+           pg_temp.school_time(i.time_zone, batch.days_ago, l.id || ' ' || batch.days_ago) AS arrived
     FROM library l
+    JOIN institution i ON i.id = l.institution_id
     JOIN book b ON b.organization_id = v_org
                AND (b.institution_id IS NULL OR b.institution_id = l.institution_id)
     LEFT JOIN category c ON c.id = b.category_id
+    LEFT JOIN collection co ON co.id = b.collection_id
     JOIN shelf s ON s.library_id = l.id
-                AND s.name = CASE c.code WHEN 'INF' THEN 'Referencia'
-                                         WHEN 'NAR' THEN 'Narrativa'
-                                         ELSE 'General' END
+                AND s.name = CASE WHEN co.name IN ('Alfaguara Infantil', 'El Barco de Vapor')
+                                    THEN 'Infantil'
+                                  WHEN c.code = 'NAR' THEN 'Narrativa'
+                                  WHEN c.code IN ('POE', 'TEA') THEN 'Poesía y teatro'
+                                  WHEN c.code = 'HIS' THEN 'Historietas'
+                                  WHEN c.code = 'INF' THEN 'Informativos'
+                                  WHEN c.code = 'CON' THEN 'Consulta'
+                                  ELSE 'General' END
     CROSS JOIN LATERAL generate_series(1, 1 + (b.id + l.id) % 3) AS n
-    WHERE l.id = v_lib
+    CROSS JOIN LATERAL (
+      SELECT (ARRAY[160, 160, 160, 160, 160, 160, 160, 130, 104, 81, 60, 39, 22, 11, 3])
+               [1 + abs(hashtext(l.id || ' ' || b.id || ' ' || n)) % 15]) AS batch (days_ago)
+    WHERE l.institution_id IN (v_inst1, v_inst2)
       -- Secundaria skips the children's books, Santa Rosa holds about two thirds of the catalog
-      AND NOT (l.name = 'Biblioteca Secundaria' AND EXISTS (
-            SELECT 1 FROM collection WHERE id = b.collection_id AND name = 'Alfaguara Infantil'))
-      AND NOT (l.institution_id = v_inst2 AND b.id % 3 = 0);
+      AND NOT (l.name = 'Biblioteca Secundaria' AND s.name = 'Infantil')
+      AND NOT (l.institution_id = v_inst2 AND b.id % 3 = 0)
+  ) AS arrivals;
 
-    INSERT INTO stock_movement_line (movement_id, copy_id)
-    SELECT v_movement, id FROM copy WHERE library_id = v_lib;
+  -- One entry per batch, signed by the institution's librarian
+  FOR v_lib, v_at, v_first, v_librarian IN
+    SELECT c.library_id, c.created_at,
+           c.created_at = min(c.created_at) OVER (PARTITION BY c.library_id), a.id
+    FROM copy c
+    JOIN library l ON l.id = c.library_id
+    JOIN account a ON a.institution_id = l.institution_id AND a.role = 'LIBRARIAN'
+    WHERE l.institution_id IN (v_inst1, v_inst2)
+    GROUP BY c.library_id, c.created_at, a.id
+    ORDER BY c.created_at
+  LOOP
+    INSERT INTO stock_movement (library_id, type, reason, signed_by_id, notes, created_at)
+    SELECT v_lib, 'ENTRY', r.reason, v_librarian, r.notes, v_at
+    FROM (VALUES (0, 'PURCHASE', 'Compra de inicio de año'),
+                 (1, 'DONATION', 'Donación de las familias'),
+                 (2, 'PURCHASE', 'Reposición del plan lector'),
+                 (3, 'DONATION', 'Donación de la promoción')) AS r (n, reason, notes)
+    WHERE r.n = CASE WHEN v_first THEN 0 ELSE 1 + abs(hashtext(v_lib || ' ' || v_at)) % 3 END
+    RETURNING id INTO v_movement;
+
+    INSERT INTO stock_movement_line (movement_id, copy_id, created_at)
+    SELECT v_movement, id, v_at FROM copy WHERE library_id = v_lib AND created_at = v_at;
   END LOOP;
 
   -- Labels, created and stuck by each institution's librarian: the library's scheme with the
@@ -361,7 +513,11 @@ BEGIN
     WHERE l.institution_id IN (v_inst1, v_inst2)
     ORDER BY l.id
   LOOP
-    FOR v_book IN SELECT DISTINCT book_id FROM copy WHERE library_id = v_lib ORDER BY book_id LOOP
+    -- In the order the books arrived, which decides who keeps a code first
+    FOR v_book, v_at IN
+      SELECT book_id, min(created_at) FROM copy WHERE library_id = v_lib
+      GROUP BY book_id ORDER BY min(created_at), book_id
+    LOOP
       SELECT jsonb_object_agg(r.part, jsonb_build_object('value', v.value, 'origin', v.origin))
                FILTER (WHERE v.value IS NOT NULL),
              bool_or(r.required AND v.value IS NULL)
@@ -371,7 +527,8 @@ BEGIN
         SELECT o.value, 'DERIVED' FROM pg_temp.label_options(v_book) o
         WHERE o.part = r.part AND o.alternative = 0
         UNION ALL
-        SELECT v_malaga ->> coalesce(a.last_name, a.first_name), 'MANUAL'
+        SELECT coalesce(v_malaga ->> coalesce(a.last_name, a.first_name),
+                        pg_temp.malaga(coalesce(a.last_name, a.first_name))), 'MANUAL'
         FROM book b JOIN author a ON a.id = b.author_id
         WHERE b.id = v_book AND r.part = 'AUTHOR_MALAGA'
       ) AS v (value, origin) ON true;
@@ -392,18 +549,42 @@ BEGIN
       END LOOP;
       CONTINUE WHEN v_code IS NULL;
 
-      INSERT INTO book_label (library_id, book_id, scheme_id, layout, parts, code, text_template)
+      -- Created when its first copy arrived; each copy stuck the next school day, except the
+      -- last batch, still waiting on the cart
+      INSERT INTO book_label (library_id, book_id, scheme_id, layout, parts, code, text_template,
+                              created_at, updated_at)
         VALUES (v_lib, v_book, v_scheme, v_layout, v_try, v_code,
-                pg_temp.label_text(v_layout, v_try, E'\x1F'))
+                pg_temp.label_text(v_layout, v_try, E'\x1F'), v_at, v_at)
         RETURNING id INTO v_label;
       INSERT INTO book_label_revision (book_label_id, revision_number, scheme_id, parts, code,
-                                       changed_by_id, change_reason)
-        VALUES (v_label, 1, v_scheme, v_try, v_code, v_librarian, 'Initial label');
+                                       changed_by_id, change_reason, created_at)
+        VALUES (v_label, 1, v_scheme, v_try, v_code, v_librarian, 'Initial label', v_at);
       UPDATE copy SET placed_text = pg_temp.label_text(v_layout, v_try, iteration::TEXT),
-                      placed_at = now(), placed_by_id = v_librarian
-      WHERE library_id = v_lib AND book_id = v_book;
+                      placed_at = created_at + INTERVAL '1 day', placed_by_id = v_librarian
+      WHERE library_id = v_lib AND book_id = v_book AND created_at < now() - INTERVAL '5 days';
     END LOOP;
   END LOOP;
+
+  -- Everything above was set up when the year started, before the first purchase
+  FOR v_table IN
+    SELECT t.table_name FROM information_schema.columns t
+    WHERE t.table_schema = 'public' AND t.column_name = 'created_at'
+      AND t.table_name IN ('institution', 'author', 'publisher', 'collection', 'series', 'category',
+                           'subcategory', 'tag', 'book', 'visitor_role', 'school_grade')
+  LOOP
+    EXECUTE format('UPDATE %I SET created_at = $1%s WHERE organization_id = $2', v_table,
+                   CASE WHEN EXISTS (SELECT 1 FROM information_schema.columns
+                                     WHERE table_schema = 'public' AND table_name = v_table
+                                       AND column_name = 'updated_at')
+                        THEN ', updated_at = $1' ELSE '' END)
+      USING v_start - INTERVAL '1 day', v_org;
+  END LOOP;
+  UPDATE account SET created_at = v_start - INTERVAL '1 day', updated_at = v_start - INTERVAL '1 day'
+  WHERE institution_id IN (v_inst1, v_inst2);
+  UPDATE library SET created_at = v_start - INTERVAL '1 day', updated_at = v_start - INTERVAL '1 day'
+  WHERE institution_id IN (v_inst1, v_inst2);
+  UPDATE shelf SET created_at = v_start - INTERVAL '1 day', updated_at = v_start - INTERVAL '1 day'
+  WHERE library_id IN (SELECT id FROM library WHERE institution_id IN (v_inst1, v_inst2));
 
   RAISE NOTICE 'Seeded % books, % copies and % labels',
     (SELECT count(*) FROM book WHERE organization_id = v_org),
