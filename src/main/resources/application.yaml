@@ -15,6 +15,11 @@ spring:
       pageable:
         serialization-mode: via-dto
         max-page-size: 100
+management:
+  health:
+    # The uptime ping runs every few minutes; checking the database would keep Neon from suspending
+    db:
+      enabled: false
 springdoc:
   swagger-ui:
     csrf:
