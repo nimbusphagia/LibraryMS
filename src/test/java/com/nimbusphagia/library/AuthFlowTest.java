@@ -71,6 +71,11 @@ class AuthFlowTest extends IntegrationTestBase {
   }
 
   @Test
+  void healthIsOpenWithoutASession() throws Exception {
+    mockMvc.perform(get("/actuator/health")).andExpect(status().isOk());
+  }
+
+  @Test
   void loginWithoutCsrfIsForbidden() throws Exception {
     mockMvc
         .perform(
